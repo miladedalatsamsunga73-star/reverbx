@@ -22,7 +22,7 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 25.0; }
+    double getTailLengthSeconds() const override { return 60.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -35,15 +35,20 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
-    // Reads the current parameter values as plain floats (used by the editor).
     reverbx::Params getParams() const;
+
+    // Level of the tail and of the dry signal, used by the editor wave display.
+    float getTailLevel() const { return tailLevel.load(); }
+    float getDryLevel() const { return dryLevel.load(); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
     reverbx::Engine engine;
-    float lastPulseHz = 1.0f;
     float lastBpm = 120.0f;
+
+    std::atomic<float> tailLevel { 0.0f };
+    std::atomic<float> dryLevel { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReverbXAudioProcessor)
 };
