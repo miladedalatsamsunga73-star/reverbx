@@ -3,9 +3,9 @@
 
     Signal flow:
       pre-delay -> input diffusion (4 allpasses per channel) -> 8-line FDN
-      (Hadamard mixing, damping in the feedback path) -> shimmer feedback
-      -> tone shaping (low cut / high cut) -> pulse, ducking, clean
-      -> width -> dry/wet mix -> output gain.
+      (Hadamard mixing, modulated read taps, damping and low-shelf in the
+      feedback path) -> shimmer feedback -> tone shaping (low cut / high cut)
+      -> pulse, ducking, clean -> width -> dry/wet mix -> output gain.
 
     This file has no JUCE code, so it can be compiled and tested alone.
 */
@@ -98,9 +98,7 @@ class HighPass
 {
 public:
     void setCutoff (float cutoffHz, double sampleRate) { lp.setCutoff (cutoffHz, sampleRate); }
-
     inline float process (float x) { return x - lp.process (x); }
-
     void reset() { lp.reset(); }
 
 private:
@@ -111,13 +109,11 @@ private:
 class Allpass
 {
 public:
-    void prepare (int len)
-    {
-        line.prepare (len);
-        gain = 0.62f;
-    }
+    void prepare (int len) { line.prepare (len); }
 
     void clear() { line.clear(); }
+
+    void setGain (float g) { gain = clampf (g, 0.05f, 0.82f); }
 
     inline float process (float x, float delaySamples)
     {
@@ -201,10 +197,7 @@ private:
 class EnvelopeFollower
 {
 public:
-    void prepare (double sampleRate)
-    {
-        setTimes (sampleRate, 4.0f, 160.0f);
-    }
+    void prepare (double sampleRate) { setTimes (sampleRate, 4.0f, 160.0f); }
 
     void setTimes (double sampleRate, float attackMs, float releaseMs)
     {
@@ -231,21 +224,24 @@ private:
 // ---------------------------------------------------------------- parameters
 struct Params
 {
-    int mode = 0;            // 0 ROOM, 1 PLATE 1, 2 PLATE 2, 3 HALL, 4 SHIMMER
-    float size = 0.7f;       // 0..1
-    float decay = 3.0f;      // seconds (RT60)
-    float predelayMs = 20.0f;
-    float damp = 0.35f;      // 0..1
-    float lowCutHz = 120.0f;
-    float highCutHz = 12000.0f;
-    float width = 1.0f;      // 0..2
-    float shimmer = 0.0f;    // 0..1
-    float pulse = 0.0f;      // 0..1
-    float pulseHz = 1.0f;    // how many pulse cycles per second
-    float ducking = 0.0f;    // 0..1
-    float clean = 0.0f;      // 0..1 tail control
-    float mix = 0.35f;       // 0..1
-    float output = 0.0f;     // dB
+    int mode = 0;              // 0 ROOM, 1 PLATE 1, 2 PLATE 2, 3 HALL, 4 SHIMMER
+    float size = 0.7f;         // 0..1
+    float decay = 9.0f;        // seconds (RT60), up to 60
+    float predelayMs = 28.0f;
+    float diffusion = 0.7f;    // 0..1
+    float damp = 0.35f;        // 0..1
+    float lowCutHz = 80.0f;
+    float highCutHz = 9000.0f;
+    float modRateHz = 0.8f;    // 0.02..6
+    float modDepth = 0.32f;    // 0..1
+    float width = 1.0f;        // 0..2
+    float shimmer = 0.0f;      // 0..1
+    float pulse = 0.0f;        // 0..1
+    float pulseHz = 1.0f;
+    float ducking = 0.0f;      // 0..1
+    float clean = 0.0f;        // 0..1 tail control
+    float mix = 0.5f;          // 0..1
+    float output = 0.0f;       // dB
 };
 
 // ---------------------------------------------------------------- engine
@@ -268,6 +264,7 @@ public:
         {
             lines[i].prepare ((int) (0.60 * sampleRate));
             dampers[i].reset();
+            shelfs[i].reset();
             lineLength[i] = baseLength[i] * (float) (sampleRate / 44100.0);
         }
 
@@ -278,7 +275,8 @@ public:
         highCutFilter[0].reset();
         highCutFilter[1].reset();
 
-        setSmoothing (sampleRate);
+        smoothedMix = 0.0f;
+        smoothedOut = 1.0f;
         reset();
     }
 
@@ -296,6 +294,8 @@ public:
         {
             lines[i].clear();
             dampers[i].reset();
+            shelfs[i].reset();
+            lfoPhase[i] = (float) i / (float) kNumLines;
         }
 
         shimmerUnit.clear();
@@ -311,32 +311,35 @@ public:
 
         // -------- mode character
         float modeSize = 1.0f, modeDamp = 1.0f, modePredelay = 0.0f, modeDiffusion = 1.0f;
-        float modeShimmer = 0.0f;
+        float modeShimmer = 0.0f, modeDecay = 1.0f, modeDepth = 1.0f;
 
         switch (p.mode)
         {
             case 0:  // ROOM
-                modeSize = 0.62f; modeDamp = 1.35f; modeDiffusion = 0.9f;
+                modeSize = 0.62f; modeDamp = 1.35f; modeDiffusion = 0.9f; modeDecay = 0.55f;
+                modeDepth = 0.6f;
                 break;
             case 1:  // PLATE 1
-                modeSize = 0.80f; modeDamp = 0.95f; modePredelay = 6.0f;
+                modeSize = 0.80f; modeDamp = 0.95f; modePredelay = 6.0f; modeDecay = 0.8f;
                 break;
             case 2:  // PLATE 2
                 modeSize = 0.95f; modeDamp = 0.75f; modePredelay = 14.0f; modeDiffusion = 1.1f;
+                modeDecay = 1.0f;
                 break;
             case 3:  // HALL
                 modeSize = 1.25f; modeDamp = 0.55f; modePredelay = 22.0f; modeDiffusion = 1.05f;
+                modeDecay = 1.15f; modeDepth = 1.15f;
                 break;
             case 4:  // SHIMMER
                 modeSize = 1.15f; modeDamp = 0.5f; modePredelay = 18.0f;
-                modeShimmer = 0.35f;
+                modeShimmer = 0.35f; modeDecay = 1.2f; modeDepth = 1.3f;
                 break;
             default:
                 break;
         }
 
         const float sizeScale = clampf (0.30f + 1.25f * p.size, 0.2f, 1.6f) * modeSize;
-        const float rt60 = clampf (p.decay, 0.15f, 20.0f);
+        const float rt60 = clampf (p.decay * modeDecay, 0.15f, 60.0f);
 
         // -------- tone shaping coefficients
         const float lowCut = std::max (20.0f, p.lowCutHz);
@@ -356,12 +359,16 @@ public:
         const float preSamples = clampf ((p.predelayMs + modePredelay) * 0.001f * (float) fs,
                                          1.0f, 0.48f * (float) fs);
 
-        // -------- diffusion lengths
+        // -------- diffusion
+        const float allpassGain = 0.28f + 0.50f * clampf (p.diffusion, 0.0f, 1.0f);
         float diffLen[2][4];
         for (int c = 0; c < 2; ++c)
             for (int i = 0; i < 4; ++i)
+            {
+                diffuser[c][i].setGain (allpassGain);
                 diffLen[c][i] = clampf (diffBase[c][i] * sizeScale * modeDiffusion * (float) (fs / 44100.0),
                                         2.0f, 2000.0f);
+            }
 
         // -------- feedback gains from RT60
         float lineLen[kNumLines];
@@ -369,8 +376,12 @@ public:
         for (int i = 0; i < kNumLines; ++i)
         {
             lineLen[i] = clampf (lineLength[i] * sizeScale, 8.0f, (float) lines[i].getLength() - 4.0f);
-            feedback[i] = clampf (std::pow (10.0f, -3.0f * lineLen[i] / (rt60 * (float) fs)), 0.0f, 0.9995f);
+            feedback[i] = clampf (std::pow (10.0f, -3.0f * lineLen[i] / (rt60 * (float) fs)), 0.0f, 0.99997f);
         }
+
+        // -------- modulation: moving read taps break up the metallic ring
+        const float modSamples = clampf (p.modDepth, 0.0f, 1.0f) * modeDepth * 0.0016f * (float) fs;
+        const float modIncrement = clampf (p.modRateHz, 0.02f, 6.0f) / (float) fs;
 
         // -------- smoothing values
         const float mixTarget = clampf (p.mix, 0.0f, 1.0f);
@@ -410,7 +421,11 @@ public:
             float v[kNumLines];
             for (int i = 0; i < kNumLines; ++i)
             {
-                v[i] = lines[i].readFrac (lineLen[i]);
+                lfoPhase[i] += modIncrement * (1.0f + 0.07f * (float) i);
+                if (lfoPhase[i] >= 1.0f) lfoPhase[i] -= 1.0f;
+
+                const float mod = modSamples * std::sin (6.2831853f * lfoPhase[i]);
+                v[i] = lines[i].readFrac (lineLen[i] + mod);
                 v[i] = dampers[i].process (v[i]);
             }
 
@@ -496,13 +511,6 @@ private:
         for (int i = 0; i < 8; ++i) v[i] *= s;
     }
 
-    void setSmoothing (double sampleRate)
-    {
-        smoothedMix = 0.0f;
-        smoothedOut = 1.0f;
-        (void) sampleRate;
-    }
-
     static constexpr float baseLength[kNumLines] = { 1131.0f, 1279.0f, 1439.0f, 1597.0f,
                                                      1741.0f, 1877.0f, 2011.0f, 2153.0f };
 
@@ -516,7 +524,9 @@ private:
     Allpass diffuser[2][4];
     DelayLine lines[kNumLines];
     OnePole dampers[kNumLines];
+    OnePole shelfs[kNumLines];
     float lineLength[kNumLines] {};
+    float lfoPhase[kNumLines] {};
 
     OctaverUp shimmerUnit;
     EnvelopeFollower envFollower;
