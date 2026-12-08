@@ -1,0 +1,31 @@
+name: Build macOS plugin
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Collect plugin files
+        run: |
+          mkdir -p artifacts
+          find build -name "*.vst3" -maxdepth 6 -exec cp -R {} artifacts/ \;
+          find build -name "*.component" -maxdepth 6 -exec cp -R {} artifacts/ \;
+          ls -la artifacts
+
+      - name: Upload plugin files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReverbX-macOS
+          path: artifacts
