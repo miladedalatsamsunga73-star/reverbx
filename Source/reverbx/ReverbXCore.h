@@ -1,0 +1,531 @@
+/*
+    ReverbXCore.h - original stereo reverb engine (no external dependencies).
+
+    Signal flow:
+      pre-delay -> input diffusion (4 allpasses per channel) -> 8-line FDN
+      (Hadamard mixing, damping in the feedback path) -> shimmer feedback
+      -> tone shaping (low cut / high cut) -> pulse, ducking, clean
+      -> width -> dry/wet mix -> output gain.
+
+    This file has no JUCE code, so it can be compiled and tested alone.
+*/
+
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+
+namespace reverbx
+{
+
+inline float clampf (float v, float lo, float hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static constexpr int kNumLines = 8;
+
+// ---------------------------------------------------------------- delay line
+class DelayLine
+{
+public:
+    void prepare (int maxLen)
+    {
+        length = std::max (maxLen, 8);
+        data.assign ((size_t) length, 0.0f);
+        pos = 0;
+    }
+
+    void clear()
+    {
+        std::fill (data.begin(), data.end(), 0.0f);
+        pos = 0;
+    }
+
+    inline float readFrac (float delaySamples) const
+    {
+        float d = clampf (delaySamples, 1.0f, (float) (length - 2));
+        const int i0 = (int) d;
+        const float frac = d - (float) i0;
+        int a = pos - i0;
+        int b = a - 1;
+        if (a < 0) a += length;
+        if (b < 0) b += length;
+        return data[(size_t) a] + frac * (data[(size_t) b] - data[(size_t) a]);
+    }
+
+    inline void write (float x)
+    {
+        data[(size_t) pos] = x;
+        if (++pos >= length) pos = 0;
+    }
+
+    int getLength() const { return length; }
+
+private:
+    std::vector<float> data;
+    int length = 0;
+    int pos = 0;
+};
+
+// ---------------------------------------------------------------- one pole lp
+class OnePole
+{
+public:
+    void setCutoff (float cutoffHz, double sampleRate)
+    {
+        const float f = clampf (cutoffHz, 20.0f, (float) sampleRate * 0.49f);
+        coef = std::exp (-2.0f * 3.14159265f * f / (float) sampleRate);
+    }
+
+    inline float process (float x)
+    {
+        z = x + coef * (z - x);
+        return z;
+    }
+
+    void reset() { z = 0.0f; }
+
+private:
+    float z = 0.0f;
+    float coef = 0.0f;
+};
+
+// ---------------------------------------------------------------- one pole hp
+class HighPass
+{
+public:
+    void setCutoff (float cutoffHz, double sampleRate) { lp.setCutoff (cutoffHz, sampleRate); }
+
+    inline float process (float x) { return x - lp.process (x); }
+
+    void reset() { lp.reset(); }
+
+private:
+    OnePole lp;
+};
+
+// ---------------------------------------------------------------- allpass
+class Allpass
+{
+public:
+    void prepare (int len)
+    {
+        line.prepare (len);
+        gain = 0.62f;
+    }
+
+    void clear() { line.clear(); }
+
+    inline float process (float x, float delaySamples)
+    {
+        const float delayed = line.readFrac (delaySamples);
+        const float v = x + gain * delayed;
+        line.write (v);
+        return delayed - gain * v;
+    }
+
+private:
+    DelayLine line;
+    float gain = 0.62f;
+};
+
+// ---------------------------------------------------------------- octave up
+// Two crossfaded read heads that move twice as fast as the write head.
+class OctaverUp
+{
+public:
+    void prepare (double sampleRate)
+    {
+        const int need = (int) (0.30 * sampleRate) + 8;
+        int n = 8;
+        while (n < need) n <<= 1;
+        size = n;
+        mask = n - 1;
+        buf.assign ((size_t) size, 0.0f);
+        writePos = 0;
+        grain = std::max (256.0f, 0.085f * (float) sampleRate);
+        phase = 0.0f;
+    }
+
+    void clear()
+    {
+        std::fill (buf.begin(), buf.end(), 0.0f);
+        phase = 0.0f;
+    }
+
+    inline float process (float x)
+    {
+        buf[(size_t) writePos] = x;
+
+        float out = 0.0f;
+        for (int k = 0; k < 2; ++k)
+        {
+            float f = phase + 0.5f * (float) k;
+            if (f >= 1.0f) f -= 1.0f;
+
+            const float delay = 1.0f + grain * (1.0f - f);
+            float readPos = (float) writePos - delay;
+            if (readPos < 0.0f) readPos += (float) size;
+
+            const int i0 = (int) readPos;
+            const float frac = readPos - (float) i0;
+            const float s0 = buf[(size_t) (i0 & mask)];
+            const float s1 = buf[(size_t) ((i0 + 1) & mask)];
+            const float window = std::sin (3.14159265f * f);
+
+            out += window * (s0 + frac * (s1 - s0));
+        }
+
+        const float step = 1.0f / grain;
+        phase += step;
+        if (phase >= 1.0f) phase -= 1.0f;
+
+        if (++writePos >= size) writePos = 0;
+
+        return out;
+    }
+
+private:
+    std::vector<float> buf;
+    int size = 8;
+    int mask = 7;
+    int writePos = 0;
+    float grain = 4096.0f;
+    float phase = 0.0f;
+};
+
+// ---------------------------------------------------------------- envelope
+class EnvelopeFollower
+{
+public:
+    void prepare (double sampleRate)
+    {
+        setTimes (sampleRate, 4.0f, 160.0f);
+    }
+
+    void setTimes (double sampleRate, float attackMs, float releaseMs)
+    {
+        attack = std::exp (-1.0f / (0.001f * attackMs * (float) sampleRate));
+        release = std::exp (-1.0f / (0.001f * releaseMs * (float) sampleRate));
+    }
+
+    inline float process (float x)
+    {
+        const float rect = std::fabs (x);
+        const float c = rect > env ? attack : release;
+        env = rect + c * (env - rect);
+        return env;
+    }
+
+    void reset() { env = 0.0f; }
+
+private:
+    float env = 0.0f;
+    float attack = 0.0f;
+    float release = 0.0f;
+};
+
+// ---------------------------------------------------------------- parameters
+struct Params
+{
+    int mode = 0;            // 0 ROOM, 1 PLATE 1, 2 PLATE 2, 3 HALL, 4 SHIMMER
+    float size = 0.7f;       // 0..1
+    float decay = 3.0f;      // seconds (RT60)
+    float predelayMs = 20.0f;
+    float damp = 0.35f;      // 0..1
+    float lowCutHz = 120.0f;
+    float highCutHz = 12000.0f;
+    float width = 1.0f;      // 0..2
+    float shimmer = 0.0f;    // 0..1
+    float pulse = 0.0f;      // 0..1
+    float pulseHz = 1.0f;    // how many pulse cycles per second
+    float ducking = 0.0f;    // 0..1
+    float clean = 0.0f;      // 0..1 tail control
+    float mix = 0.35f;       // 0..1
+    float output = 0.0f;     // dB
+};
+
+// ---------------------------------------------------------------- engine
+class Engine
+{
+public:
+    void prepare (double sampleRate, int maxBlockSize)
+    {
+        fs = sampleRate;
+        blockSize = std::max (maxBlockSize, 1);
+
+        preDelay[0].prepare ((int) (0.5 * sampleRate));
+        preDelay[1].prepare ((int) (0.5 * sampleRate));
+
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 4; ++i)
+                diffuser[c][i].prepare (2048);
+
+        for (int i = 0; i < kNumLines; ++i)
+        {
+            lines[i].prepare ((int) (0.60 * sampleRate));
+            dampers[i].reset();
+            lineLength[i] = baseLength[i] * (float) (sampleRate / 44100.0);
+        }
+
+        shimmerUnit.prepare (sampleRate);
+        envFollower.prepare (sampleRate);
+        lowCutFilter[0].reset();
+        lowCutFilter[1].reset();
+        highCutFilter[0].reset();
+        highCutFilter[1].reset();
+
+        setSmoothing (sampleRate);
+        reset();
+    }
+
+    void reset()
+    {
+        for (int c = 0; c < 2; ++c)
+        {
+            preDelay[c].clear();
+            for (int i = 0; i < 4; ++i) diffuser[c][i].clear();
+            lowCutFilter[c].reset();
+            highCutFilter[c].reset();
+        }
+
+        for (int i = 0; i < kNumLines; ++i)
+        {
+            lines[i].clear();
+            dampers[i].reset();
+        }
+
+        shimmerUnit.clear();
+        envFollower.reset();
+        pulsePhase = 0.0f;
+        smoothedMix = 0.0f;
+        smoothedOut = 1.0f;
+    }
+
+    void process (float* left, float* right, int numSamples, const Params& pIn)
+    {
+        Params p = pIn;
+
+        // -------- mode character
+        float modeSize = 1.0f, modeDamp = 1.0f, modePredelay = 0.0f, modeDiffusion = 1.0f;
+        float modeShimmer = 0.0f;
+
+        switch (p.mode)
+        {
+            case 0:  // ROOM
+                modeSize = 0.62f; modeDamp = 1.35f; modeDiffusion = 0.9f;
+                break;
+            case 1:  // PLATE 1
+                modeSize = 0.80f; modeDamp = 0.95f; modePredelay = 6.0f;
+                break;
+            case 2:  // PLATE 2
+                modeSize = 0.95f; modeDamp = 0.75f; modePredelay = 14.0f; modeDiffusion = 1.1f;
+                break;
+            case 3:  // HALL
+                modeSize = 1.25f; modeDamp = 0.55f; modePredelay = 22.0f; modeDiffusion = 1.05f;
+                break;
+            case 4:  // SHIMMER
+                modeSize = 1.15f; modeDamp = 0.5f; modePredelay = 18.0f;
+                modeShimmer = 0.35f;
+                break;
+            default:
+                break;
+        }
+
+        const float sizeScale = clampf (0.30f + 1.25f * p.size, 0.2f, 1.6f) * modeSize;
+        const float rt60 = clampf (p.decay, 0.15f, 20.0f);
+
+        // -------- tone shaping coefficients
+        const float lowCut = std::max (20.0f, p.lowCutHz);
+        const float highCut = clampf (p.highCutHz, 800.0f, (float) fs * 0.45f);
+        for (int c = 0; c < 2; ++c)
+        {
+            lowCutFilter[c].setCutoff (lowCut, fs);
+            highCutFilter[c].setCutoff (highCut, fs);
+        }
+
+        // damping: how much high frequency the feedback path loses
+        const float dampCut = clampf (18000.0f * std::pow (0.10f, p.damp * modeDamp), 700.0f, (float) fs * 0.45f);
+        for (int i = 0; i < kNumLines; ++i)
+            dampers[i].setCutoff (dampCut, fs);
+
+        // -------- pre-delay
+        const float preSamples = clampf ((p.predelayMs + modePredelay) * 0.001f * (float) fs,
+                                         1.0f, 0.48f * (float) fs);
+
+        // -------- diffusion lengths
+        float diffLen[2][4];
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 4; ++i)
+                diffLen[c][i] = clampf (diffBase[c][i] * sizeScale * modeDiffusion * (float) (fs / 44100.0),
+                                        2.0f, 2000.0f);
+
+        // -------- feedback gains from RT60
+        float lineLen[kNumLines];
+        float feedback[kNumLines];
+        for (int i = 0; i < kNumLines; ++i)
+        {
+            lineLen[i] = clampf (lineLength[i] * sizeScale, 8.0f, (float) lines[i].getLength() - 4.0f);
+            feedback[i] = clampf (std::pow (10.0f, -3.0f * lineLen[i] / (rt60 * (float) fs)), 0.0f, 0.9995f);
+        }
+
+        // -------- smoothing values
+        const float mixTarget = clampf (p.mix, 0.0f, 1.0f);
+        const float outTarget = std::pow (10.0f, clampf (p.output, -24.0f, 24.0f) / 20.0f);
+        const float shimmerAmt = clampf (p.shimmer + modeShimmer, 0.0f, 1.0f) * 0.75f;
+        const float pulseDepth = clampf (p.pulse, 0.0f, 1.0f) * 0.85f;
+        const float duckDepth = clampf (p.ducking, 0.0f, 1.0f);
+        const float cleanAmt = clampf (p.clean, 0.0f, 1.0f);
+        const float pulseInc = clampf (p.pulseHz, 0.02f, 20.0f) / (float) fs;
+        const float width = clampf (p.width, 0.0f, 2.0f) * 0.5f;
+
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float dryL = left[n];
+            const float dryR = right[n];
+
+            // envelope of the dry signal drives ducking and clean
+            const float env = envFollower.process (0.5f * (dryL + dryR));
+            const float envNorm = clampf (env * 4.0f, 0.0f, 1.0f);
+
+            const float dynamicDecayMul = 1.0f - 0.35f * cleanAmt * (1.0f - envNorm);
+
+            // -------- pre-delay
+            preDelay[0].write (dryL);
+            preDelay[1].write (dryR);
+            float inL = preDelay[0].readFrac (preSamples);
+            float inR = preDelay[1].readFrac (preSamples);
+
+            // -------- diffusion
+            for (int i = 0; i < 4; ++i)
+            {
+                inL = diffuser[0][i].process (inL, diffLen[0][i]);
+                inR = diffuser[1][i].process (inR, diffLen[1][i]);
+            }
+
+            // -------- FDN read
+            float v[kNumLines];
+            for (int i = 0; i < kNumLines; ++i)
+            {
+                v[i] = lines[i].readFrac (lineLen[i]);
+                v[i] = dampers[i].process (v[i]);
+            }
+
+            // -------- FDN write with Hadamard mixing
+            float injected[kNumLines];
+            for (int i = 0; i < kNumLines; ++i)
+                injected[i] = v[i] * feedback[i] * dynamicDecayMul;
+
+            hadamard8 (injected);
+
+            // shimmer: pitch-shift the tail one octave up and feed it back
+            const float tailMono = 0.125f * (injected[0] + injected[1] + injected[2] + injected[3]
+                                             + injected[4] + injected[5] + injected[6] + injected[7]);
+            const float shimmerSignal = shimmerUnit.process (tailMono) * shimmerAmt;
+
+            for (int i = 0; i < kNumLines; ++i)
+            {
+                const float source = (i % 2 == 0) ? inL : inR;
+                float w = injected[i] + 0.35f * source + shimmerSignal * (i == 0 || i == 1 ? 1.0f : 0.35f);
+                lines[i].write (clampf (w, -8.0f, 8.0f));
+            }
+
+            // -------- stereo tail
+            float wetL = 0.5f * (v[0] + v[2] + v[4] + v[6]);
+            float wetR = 0.5f * (v[1] + v[3] + v[5] + v[7]);
+
+            // -------- tone
+            wetL = highCutFilter[0].process (lowCutFilter[0].process (wetL)) * 1.5f;
+            wetR = highCutFilter[1].process (lowCutFilter[1].process (wetR)) * 1.5f;
+
+            // -------- pulse
+            float pulseGain = 1.0f;
+            if (pulseDepth > 0.0001f)
+            {
+                const float lfo = 0.5f + 0.5f * std::cos (6.2831853f * pulsePhase);
+                pulseGain = 1.0f - pulseDepth * lfo;
+                pulsePhase += pulseInc;
+                if (pulsePhase >= 1.0f) pulsePhase -= 1.0f;
+            }
+
+            // -------- ducking and clean
+            const float duckGain = 1.0f - duckDepth * envNorm;
+            const float cleanGain = 1.0f - 0.45f * cleanAmt * envNorm;
+
+            wetL *= pulseGain * duckGain * cleanGain;
+            wetR *= pulseGain * duckGain * cleanGain;
+
+            // -------- width (mid / side)
+            const float mid = 0.5f * (wetL + wetR);
+            const float side = 0.5f * (wetL - wetR);
+            wetL = mid + width * side;
+            wetR = mid - width * side;
+
+            // -------- smoothing
+            smoothedMix += 0.0015f * (mixTarget - smoothedMix);
+            smoothedOut += 0.0015f * (outTarget - smoothedOut);
+
+            const float m = smoothedMix;
+            const float g = smoothedOut;
+            left[n] = (dryL * (1.0f - m) + wetL * m) * g;
+            right[n] = (dryR * (1.0f - m) + wetR * m) * g;
+        }
+    }
+
+private:
+    static void hadamard8 (float* v)
+    {
+        for (int step = 1; step < 8; step <<= 1)
+        {
+            for (int i = 0; i < 8; i += step << 1)
+            {
+                for (int j = 0; j < step; ++j)
+                {
+                    const float a = v[i + j];
+                    const float b = v[i + j + step];
+                    v[i + j] = a + b;
+                    v[i + j + step] = a - b;
+                }
+            }
+        }
+
+        const float s = 0.35355339f;   // 1 / sqrt(8)
+        for (int i = 0; i < 8; ++i) v[i] *= s;
+    }
+
+    void setSmoothing (double sampleRate)
+    {
+        smoothedMix = 0.0f;
+        smoothedOut = 1.0f;
+        (void) sampleRate;
+    }
+
+    static constexpr float baseLength[kNumLines] = { 1131.0f, 1279.0f, 1439.0f, 1597.0f,
+                                                     1741.0f, 1877.0f, 2011.0f, 2153.0f };
+
+    static constexpr float diffBase[2][4] = { { 142.0f, 379.0f, 107.0f, 277.0f },
+                                              { 149.0f, 383.0f, 113.0f, 283.0f } };
+
+    double fs = 44100.0;
+    int blockSize = 512;
+
+    DelayLine preDelay[2];
+    Allpass diffuser[2][4];
+    DelayLine lines[kNumLines];
+    OnePole dampers[kNumLines];
+    float lineLength[kNumLines] {};
+
+    OctaverUp shimmerUnit;
+    EnvelopeFollower envFollower;
+    HighPass lowCutFilter[2];
+    OnePole highCutFilter[2];
+
+    float pulsePhase = 0.0f;
+    float smoothedMix = 0.0f;
+    float smoothedOut = 1.0f;
+};
+
+} // namespace reverbx
