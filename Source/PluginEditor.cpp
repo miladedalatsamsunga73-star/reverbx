@@ -7,7 +7,7 @@ namespace
 {
 constexpr int kWidth = 1080;
 constexpr int kHeight = 760;
-constexpr int kCapsuleHeight = 42;
+constexpr int kCapsuleHeight = 38;
 
 void setupCapsule (juce::Slider& s)
 {
@@ -21,6 +21,9 @@ juce::String formatHz (float hz)
         return juce::String (hz / 1000.0f, 1) + " kHz";
     return juce::String ((int) hz) + " Hz";
 }
+
+// 3D cube vertex transform
+struct Vec3 { float x, y, z; };
 } // namespace
 
 //==============================================================================
@@ -50,41 +53,41 @@ void ReverbXLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int 
     }
 
     auto bounds = juce::Rectangle<int> (x, y, width, height).toFloat();
-    const float radius = juce::jmin (bounds.getHeight() * 0.5f, 10.0f);
+    const float radius = juce::jmin (bounds.getHeight() * 0.5f, 8.0f);
 
-    // 3D bevel background
+    // 3D depth shadow
     g.setColour (juce::Colours::black.withAlpha (0.5f));
-    g.fillRoundedRectangle (bounds, radius);
-    g.setColour (glass().brighter (0.05f));
-    g.fillRoundedRectangle (bounds.reduced (1.0f), radius - 1.0f);
+    g.fillRoundedRectangle (bounds.translated (0.0f, 2.0f), radius);
 
-    // inner top highlight
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
-    g.drawRoundedRectangle (bounds.reduced (1.0f), radius - 1.0f, 1.0f);
+    // background
+    g.setColour (glass().brighter (0.02f));
+    g.fillRoundedRectangle (bounds, radius);
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawRoundedRectangle (bounds, radius, 1.0f);
 
     auto fill = bounds.withWidth (juce::jmax (2.0f, sliderPos - bounds.getX()));
     if (fill.getWidth() > 1.0f)
     {
         g.setGradientFill (juce::ColourGradient (accent().withAlpha (0.9f), bounds.getX(), bounds.getY(),
-                                                 accent2().withAlpha (0.5f), bounds.getRight(), bounds.getY(),
+                                                 accent2().withAlpha (0.6f), bounds.getRight(), bounds.getY(),
                                                  false));
         g.fillRoundedRectangle (fill, radius);
 
         // glow knob
-        g.setColour (accentSoft().withAlpha (0.8f));
-        g.fillEllipse (sliderPos - 5.0f, bounds.getCentreY() - 5.0f, 10.0f, 10.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.6f));
-        g.fillEllipse (sliderPos - 2.0f, bounds.getCentreY() - 2.0f, 4.0f, 4.0f);
+        g.setColour (accentSoft().withAlpha (0.9f));
+        g.fillEllipse (sliderPos - 6.0f, bounds.getCentreY() - 6.0f, 12.0f, 12.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.7f));
+        g.fillEllipse (sliderPos - 2.5f, bounds.getCentreY() - 2.5f, 5.0f, 5.0f);
     }
 
-    auto textArea = bounds.reduced (14.0f, 0.0f);
+    auto textArea = bounds.reduced (12.0f, 0.0f);
     g.setColour (text());
-    g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
     g.drawText (slider.getName().toUpperCase(), textArea.toNearestInt(),
                 juce::Justification::centredLeft, false);
 
     g.setColour (accentSoft());
-    g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
     g.drawText (slider.getTextFromValue (slider.getValue()), textArea.toNearestInt(),
                 juce::Justification::centredRight, false);
 }
@@ -101,19 +104,20 @@ void ReverbXLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
 
     const float t = (float) juce::Time::getMillisecondCounter() * 0.001f;
 
-    // outer glow
-    for (int r = 0; r < 3; ++r)
+    // outer glow rings
+    for (int r = 0; r < 4; ++r)
     {
-        const float rr = radius + 8.0f + (float) r * 10.0f + 3.0f * std::sin (t * 1.6f + (float) r);
-        g.setColour (accent().withAlpha (0.06f - (float) r * 0.015f));
-        g.drawEllipse (cx - rr, cy - rr, rr * 2.0f, rr * 2.0f, 1.2f);
+        const float rr = radius + 6.0f + (float) r * 8.0f + 2.0f * std::sin (t * 1.4f + (float) r);
+        g.setColour (accent().withAlpha (0.08f - (float) r * 0.018f));
+        g.drawEllipse (cx - rr, cy - rr, rr * 2.0f, rr * 2.0f, 1.0f);
     }
 
     juce::Path circle;
     circle.addEllipse (area);
 
-    g.setGradientFill (juce::ColourGradient (glass().brighter (0.15f), cx, cy - radius,
-                                             panel().darker (0.6f), cx, cy + radius, false));
+    // 3D sphere body
+    g.setGradientFill (juce::ColourGradient (glass().brighter (0.2f), cx, cy - radius,
+                                             panel().darker (0.7f), cx, cy + radius, false));
     g.fillPath (circle);
 
     {
@@ -123,17 +127,22 @@ void ReverbXLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
         const float level = juce::jlimit (0.0f, 1.0f, sliderPosProportional);
         const float top = area.getBottom() - diameter * level;
 
-        g.setGradientFill (juce::ColourGradient (accent().brighter (0.3f), area.getCentreX(), top,
-                                                 accent2().darker (0.4f), area.getCentreX(), area.getBottom(),
+        g.setGradientFill (juce::ColourGradient (accent().brighter (0.4f), area.getCentreX(), top,
+                                                 accent2().darker (0.3f), area.getCentreX(), area.getBottom(),
                                                  false));
         g.fillRect (juce::Rectangle<float> (area.getX(), top, area.getWidth(), area.getBottom() - top));
+
+        // highlight
+        g.setColour (juce::Colours::white.withAlpha (0.15f));
+        g.fillEllipse (area.getX() + diameter * 0.15f, area.getY() + diameter * 0.1f,
+                       diameter * 0.4f, diameter * 0.25f);
     }
 
-    g.setColour (juce::Colours::white.withAlpha (0.12f));
+    g.setColour (juce::Colours::white.withAlpha (0.15f));
     g.drawEllipse (area.reduced (0.5f), 1.5f);
 
     g.setColour (text());
-    g.setFont (juce::Font (juce::FontOptions (diameter * 0.22f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (diameter * 0.2f, juce::Font::bold)));
     g.drawText (juce::String (juce::roundToInt (sliderPosProportional * 100.0f)) + "%",
                 area.toNearestInt(), juce::Justification::centred, false);
 }
@@ -143,44 +152,53 @@ void ReverbXLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& 
 {
     auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
     const bool on = button.getToggleState();
-    const float radius = bounds.getHeight() * 0.45f;
+    const float radius = bounds.getHeight() * 0.35f;
 
-    // 3D depth shadow
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.fillRoundedRectangle (bounds.translated (0.0f, 2.0f), radius);
+    // 3D shadow
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.fillRoundedRectangle (bounds.translated (0.0f, 2.5f), radius);
 
     if (on)
     {
-        g.setColour (accent().withAlpha (0.3f));
-        g.fillRoundedRectangle (bounds.expanded (2.0f), radius + 2.0f);
+        // glow
+        g.setColour (accent().withAlpha (0.25f));
+        g.fillRoundedRectangle (bounds.expanded (3.0f), radius + 3.0f);
 
-        g.setGradientFill (juce::ColourGradient (accent().brighter (0.2f), bounds.getX(), bounds.getY(),
-                                                 accent2().darker (0.2f), bounds.getRight(), bounds.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (accent().brighter (0.25f), bounds.getX(), bounds.getY(),
+                                                 accent2().darker (0.1f), bounds.getRight(), bounds.getBottom(), false));
         g.fillRoundedRectangle (bounds, radius);
 
         g.setColour (accentSoft().withAlpha (0.9f));
-        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.2f);
+
+        // top highlight
+        g.setColour (juce::Colours::white.withAlpha (0.2f));
+        g.drawRoundedRectangle (bounds.reduced (1.0f).withHeight (bounds.getHeight() * 0.4f), radius, 0.8f);
     }
     else
     {
-        g.setGradientFill (juce::ColourGradient (glass().brighter (0.08f), bounds.getX(), bounds.getY(),
-                                                 panel().darker (0.3f), bounds.getX(), bounds.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (glass().brighter (0.1f), bounds.getX(), bounds.getY(),
+                                                 panel().darker (0.4f), bounds.getX(), bounds.getBottom(), false));
         g.fillRoundedRectangle (bounds, radius);
 
         g.setColour (juce::Colours::white.withAlpha (highlighted ? 0.18f : 0.08f));
         g.drawRoundedRectangle (bounds, radius, 1.0f);
+
+        // top highlight
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.drawRoundedRectangle (bounds.reduced (1.0f).withHeight (bounds.getHeight() * 0.35f), radius, 0.6f);
     }
 
     if (down)
     {
-        g.setColour (juce::Colours::black.withAlpha (0.2f));
+        g.setColour (juce::Colours::black.withAlpha (0.25f));
         g.fillRoundedRectangle (bounds, radius);
     }
 }
 
 juce::Font ReverbXLookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)
 {
-    return juce::Font (juce::FontOptions (juce::jmin (14.0f, (float) buttonHeight * 0.42f), juce::Font::bold));
+    return juce::Font (juce::FontOptions (juce::jmin (13.0f, (float) buttonHeight * 0.4f), juce::Font::bold));
 }
 
 //==============================================================================
@@ -205,7 +223,7 @@ void WaveDisplay::paint (juce::Graphics& g)
     g.setColour (ReverbXLookAndFeel::background().brighter (0.04f));
     g.fillRoundedRectangle (bounds, 14.0f);
 
-    juce::ColourGradient glow (ReverbXLookAndFeel::accent().withAlpha (0.2f), bounds.getCentreX(),
+    juce::ColourGradient glow (ReverbXLookAndFeel::accent().withAlpha (0.25f), bounds.getCentreX(),
                               bounds.getCentreY(), juce::Colours::transparentBlack, bounds.getX(),
                               bounds.getY(), true);
     g.setGradientFill (glow);
@@ -261,12 +279,12 @@ void ToneCurve::paint (juce::Graphics& g)
     const float x = bounds.getX() + normalised * bounds.getWidth();
 
     g.setColour (ReverbXLookAndFeel::dimText());
-    g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
-    g.drawText (title, getLocalBounds().removeFromTop (18), juce::Justification::centredLeft, false);
+    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    g.drawText (title, getLocalBounds().removeFromTop (16), juce::Justification::centredLeft, false);
     g.setColour (ReverbXLookAndFeel::text());
-    g.drawText (formatHz (hz), getLocalBounds().removeFromTop (18), juce::Justification::centredRight, false);
+    g.drawText (formatHz (hz), getLocalBounds().removeFromTop (16), juce::Justification::centredRight, false);
 
-    auto plot = bounds.withTrimmedTop (22.0f);
+    auto plot = bounds.withTrimmedTop (20.0f);
 
     juce::Path path;
     const int steps = 48;
@@ -295,137 +313,247 @@ void ToneCurve::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-LiquidCube::LiquidCube (juce::AudioProcessorValueTreeState& a) : apvts (a)
+// 3D Cube Mixer
+CubeMixer::CubeMixer (juce::AudioProcessorValueTreeState& a) : apvts (a)
 {
+    setInterceptsMouseClicks (true, true);
     startTimerHz (30);
 }
 
-float LiquidCube::mixValue() const
+float CubeMixer::mixValue() const
 {
     if (auto* p = apvts.getParameter ("mix"))
         return p->getValue();
     return 0.5f;
 }
 
-void LiquidCube::setMix (float v)
+void CubeMixer::setMix (float v)
 {
     if (auto* p = apvts.getParameter ("mix"))
         p->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, v));
 }
 
-void LiquidCube::timerCallback()
+void CubeMixer::timerCallback()
 {
-    phase += 0.04f;
+    phase += 0.03f;
     if (phase > 6.2831853f) phase -= 6.2831853f;
+    rotY += 0.008f;
+    if (rotY > 6.2831853f) rotY -= 6.2831853f;
     repaint();
 }
 
-void LiquidCube::paint (juce::Graphics& g)
-{
-    auto bounds = getLocalBounds().toFloat().reduced (2.0f);
-    const float corner = 14.0f;
-
-    // outer glow
-    g.setColour (ReverbXLookAndFeel::accent().withAlpha (0.18f));
-    g.fillRoundedRectangle (bounds.expanded (6.0f), corner + 6.0f);
-
-    // frame
-    g.setGradientFill (juce::ColourGradient (ReverbXLookAndFeel::glass().brighter (0.1f), bounds.getTopLeft(),
-                                             ReverbXLookAndFeel::panel().darker (0.4f), bounds.getBottomRight(), false));
-    g.fillRoundedRectangle (bounds, corner);
-
-    g.setColour (juce::Colours::white.withAlpha (0.12f));
-    g.drawRoundedRectangle (bounds, corner, 1.2f);
-
-    // inner area
-    auto inner = bounds.reduced (8.0f);
-
-    const float level = mixValue();
-    const float liquidTop = inner.getBottom() - inner.getHeight() * level;
-
-    // liquid body
-    {
-        juce::Path liq;
-        liq.startNewSubPath (inner.getX(), inner.getBottom());
-        const int steps = 40;
-        for (int i = 0; i <= steps; ++i)
-        {
-            const float t = (float) i / (float) steps;
-            const float x = inner.getX() + t * inner.getWidth();
-            const float wave = std::sin (t * 6.2831853f * 2.0f + phase) * 6.0f
-                             + std::sin (t * 6.2831853f * 3.7f + phase * 1.3f) * 3.0f;
-            const float y = liquidTop + wave;
-            liq.lineTo (x, y);
-        }
-        liq.lineTo (inner.getRight(), inner.getBottom());
-        liq.closeSubPath();
-
-        g.setGradientFill (juce::ColourGradient (ReverbXLookAndFeel::accentSoft().withAlpha (0.85f), inner.getCentreX(), liquidTop,
-                                                 ReverbXLookAndFeel::accent().withAlpha (0.55f), inner.getCentreX(), inner.getBottom(), false));
-        g.fillPath (liq);
-    }
-
-    // bubbles
-    for (int i = 0; i < 14; ++i)
-    {
-        const float a = phase * 0.7f + (float) i * 0.45f;
-        const float bx = inner.getCentreX() + std::sin (a * 1.3f) * inner.getWidth() * 0.35f;
-        const float by = liquidTop + 4.0f + std::fmod (phase * 30.0f + (float) i * 13.0f, inner.getHeight() * level + 4.0f);
-        const float br = 1.5f + 1.5f * (0.5f + 0.5f * std::sin (a));
-        g.setColour (ReverbXLookAndFeel::accentSoft().withAlpha (0.6f));
-        g.fillEllipse (bx - br, by - br, br * 2.0f, br * 2.0f);
-    }
-
-    // surface highlight line
-    {
-        juce::Path surf;
-        const int steps = 40;
-        for (int i = 0; i <= steps; ++i)
-        {
-            const float t = (float) i / (float) steps;
-            const float x = inner.getX() + t * inner.getWidth();
-            const float wave = std::sin (t * 6.2831853f * 2.0f + phase) * 6.0f
-                             + std::sin (t * 6.2831853f * 3.7f + phase * 1.3f) * 3.0f;
-            const float y = liquidTop + wave;
-            if (i == 0) surf.startNewSubPath (x, y);
-            else surf.lineTo (x, y);
-        }
-        g.setColour (ReverbXLookAndFeel::accentSoft().withAlpha (0.9f));
-        g.strokePath (surf, juce::PathStrokeType (1.6f));
-    }
-
-    g.setColour (ReverbXLookAndFeel::text());
-    g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
-    g.drawText ("MIX", bounds.toNearestInt(), juce::Justification::centredTop, false);
-
-    g.setColour (ReverbXLookAndFeel::accentSoft());
-    g.setFont (juce::Font (juce::FontOptions (22.0f, juce::Font::bold)));
-    g.drawText (juce::String (juce::roundToInt (level * 100.0f)) + "%",
-                bounds.toNearestInt().translated (0, 6), juce::Justification::centred, false);
-
-    g.setColour (ReverbXLookAndFeel::dimText());
-    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
-    g.drawText ("drag up/down", bounds.toNearestInt().removeFromBottom (16),
-                juce::Justification::centred, false);
-}
-
-void LiquidCube::mouseDown (const juce::MouseEvent& e)
+void CubeMixer::mouseDown (const juce::MouseEvent& e)
 {
     dragStartY = (float) e.y;
     dragStartMix = mixValue();
 }
 
-void LiquidCube::mouseDrag (const juce::MouseEvent& e)
+void CubeMixer::mouseDrag (const juce::MouseEvent& e)
 {
     const float dy = dragStartY - (float) e.y;
-    const float newMix = juce::jlimit (0.0f, 1.0f, dragStartMix + dy / 120.0f);
+    const float newMix = juce::jlimit (0.0f, 1.0f, dragStartMix + dy / 100.0f);
     setMix (newMix);
     repaint();
+}
+
+void CubeMixer::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& d)
+{
+    const float newMix = juce::jlimit (0.0f, 1.0f, mixValue() + d.deltaY * 0.1f);
+    setMix (newMix);
+    repaint();
+}
+
+void CubeMixer::paint (juce::Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat().reduced (2.0f);
+    const float cx = bounds.getCentreX();
+    const float cy = bounds.getCentreY();
+    const float size = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.72f;
+    const float half = size * 0.5f;
+
+    // Rotation angles
+    const float ax = 0.4f + 0.1f * std::sin (phase * 0.5f);
+    const float ay = rotY;
+    const float cosX = std::cos (ax), sinX = std::sin (ax);
+    const float cosY = std::cos (ay), sinY = std::sin (ay);
+
+    auto rotate = [&] (float x, float y, float z) -> juce::Point<float>
+    {
+        // Rotate around X
+        float y1 = y * cosX - z * sinX;
+        float z1 = y * sinX + z * cosX;
+        // Rotate around Y
+        float x2 = x * cosY + z1 * sinY;
+        float z2 = -x * sinY + z1 * cosY;
+        // Perspective projection
+        const float persp = 2.5f;
+        const float scale = persp / (persp + z2 * 0.003f);
+        return juce::Point<float> (cx + x2 * scale, cy + y1 * scale);
+    };
+
+    // Cube vertices (centered at origin)
+    const float v[8][3] = {
+        {-half, -half, -half}, {half, -half, -half}, {half, half, -half}, {-half, half, -half},
+        {-half, -half,  half}, {half, -half,  half}, {half, half,  half}, {-half, half,  half}
+    };
+
+    juce::Point<float> p[8];
+    for (int i = 0; i < 8; ++i)
+        p[i] = rotate (v[i][0], v[i][1], v[i][2]);
+
+    // Face definitions (indices into vertices)
+    const int faces[6][4] = {
+        {0, 1, 2, 3}, // back
+        {4, 5, 6, 7}, // front
+        {0, 4, 7, 3}, // left
+        {1, 5, 6, 2}, // right
+        {0, 1, 5, 4}, // bottom
+        {3, 2, 6, 7}  // top
+    };
+
+    // Calculate face depths for sorting
+    float depths[6];
+    for (int f = 0; f < 6; ++f)
+    {
+        float z = 0;
+        for (int i = 0; i < 4; ++i)
+        {
+            int idx = faces[f][i];
+            // approximate z from original vertex
+            float zv = v[idx][2];
+            // apply rotation z
+            float yv = v[idx][1];
+            float z1 = yv * sinX + zv * cosX;  // after X rotation... approximate
+            z += z1;
+        }
+        depths[f] = z / 4.0f;
+    }
+
+    // Sort faces by depth (back to front)
+    int order[6] = {0, 1, 2, 3, 4, 5};
+    std::sort (order, order + 6, [&] (int a, int b) { return depths[a] < depths[b]; });
+
+    const float level = mixValue();
+    const float liquidLevel = level;
+
+    for (int fi = 0; fi < 6; ++fi)
+    {
+        int f = order[fi];
+        const bool isFront = (f == 1);
+
+        // Build path for face
+        juce::Path facePath;
+        facePath.startNewSubPath (p[faces[f][0]]);
+        for (int i = 1; i < 4; ++i)
+            facePath.lineTo (p[faces[f][i]]);
+        facePath.closeSubPath();
+
+        if (isFront)
+        {
+            // Draw liquid inside the front face
+            {
+                juce::Graphics::ScopedSaveState saved (g);
+                g.reduceClipRegion (facePath);
+
+                auto fb = facePath.getBounds();
+                const float liqTop = fb.getBottom() - fb.getHeight() * liquidLevel;
+
+                // Liquid body
+                juce::Path liq;
+                liq.startNewSubPath (fb.getX(), fb.getBottom());
+                const int steps = 20;
+                for (int i = 0; i <= steps; ++i)
+                {
+                    const float t = (float) i / (float) steps;
+                    const float x = fb.getX() + t * fb.getWidth();
+                    const float wave = std::sin (t * 6.2831853f * 2.0f + phase) * 4.0f
+                                     + std::sin (t * 6.2831853f * 3.7f + phase * 1.3f) * 2.0f;
+                    const float y = liqTop + wave;
+                    liq.lineTo (x, y);
+                }
+                liq.lineTo (fb.getRight(), fb.getBottom());
+                liq.closeSubPath();
+
+                g.setGradientFill (juce::ColourGradient (ReverbXLookAndFeel::accentSoft().withAlpha (0.9f), fb.getCentreX(), liqTop,
+                                                         ReverbXLookAndFeel::accent().withAlpha (0.6f), fb.getCentreX(), fb.getBottom(), false));
+                g.fillPath (liq);
+
+                // Bubbles
+                for (int i = 0; i < 8; ++i)
+                {
+                    const float a = phase * 0.7f + (float) i * 0.45f;
+                    const float bx = fb.getCentreX() + std::sin (a * 1.3f) * fb.getWidth() * 0.3f;
+                    const float by = liqTop + 4.0f + std::fmod (phase * 20.0f + (float) i * 13.0f, fb.getHeight() * liquidLevel + 4.0f);
+                    const float br = 1.5f + 1.5f * (0.5f + 0.5f * std::sin (a));
+                    g.setColour (ReverbXLookAndFeel::accentSoft().withAlpha (0.6f));
+                    g.fillEllipse (bx - br, by - br, br * 2.0f, br * 2.0f);
+                }
+
+                // Surface highlight
+                juce::Path surf;
+                for (int i = 0; i <= steps; ++i)
+                {
+                    const float t = (float) i / (float) steps;
+                    const float x = fb.getX() + t * fb.getWidth();
+                    const float wave = std::sin (t * 6.2831853f * 2.0f + phase) * 4.0f
+                                     + std::sin (t * 6.2831853f * 3.7f + phase * 1.3f) * 2.0f;
+                    const float y = liqTop + wave;
+                    if (i == 0) surf.startNewSubPath (x, y);
+                    else surf.lineTo (x, y);
+                }
+                g.setColour (ReverbXLookAndFeel::accentSoft().withAlpha (0.9f));
+                g.strokePath (surf, juce::PathStrokeType (1.5f));
+            }
+
+            // Front face glass overlay
+            g.setColour (juce::Colours::white.withAlpha (0.08f));
+            g.fillPath (facePath);
+            g.setColour (ReverbXLookAndFeel::accent().withAlpha (0.4f));
+            g.strokePath (facePath, juce::PathStrokeType (1.2f));
+        }
+        else
+        {
+            // Back/side faces: darker
+            g.setColour (ReverbXLookAndFeel::panel().withAlpha (0.6f));
+            g.fillPath (facePath);
+            g.setColour (ReverbXLookAndFeel::glass().withAlpha (0.3f));
+            g.strokePath (facePath, juce::PathStrokeType (0.8f));
+        }
+    }
+
+    // Edges (wireframe highlight)
+    const int edges[12][2] = {
+        {0,1},{1,2},{2,3},{3,0},
+        {4,5},{5,6},{6,7},{7,4},
+        {0,4},{1,5},{2,6},{3,7}
+    };
+    for (int e = 0; e < 12; ++e)
+    {
+        g.setColour (ReverbXLookAndFeel::accentSoft().withAlpha (0.5f));
+        g.drawLine (p[edges[e][0]].x, p[edges[e][0]].y,
+                   p[edges[e][1]].x, p[edges[e][1]].y, 1.0f);
+    }
+
+    // Labels
+    g.setColour (ReverbXLookAndFeel::text());
+    g.setFont (juce::Font (juce::FontOptions (16.0f, juce::Font::bold)));
+    g.drawText ("MIX", bounds.toNearestInt(), juce::Justification::centredTop, false);
+
+    g.setColour (ReverbXLookAndFeel::accentSoft());
+    g.setFont (juce::Font (juce::FontOptions (24.0f, juce::Font::bold)));
+    g.drawText (juce::String (juce::roundToInt (level * 100.0f)) + "%",
+                bounds.toNearestInt().translated (0, 8), juce::Justification::centred, false);
+
+    g.setColour (ReverbXLookAndFeel::dimText());
+    g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
+    g.drawText ("drag up/down", bounds.toNearestInt().removeFromBottom (14),
+                juce::Justification::centred, false);
 }
 
 //==============================================================================
 EQDisplay::EQDisplay (juce::AudioProcessorValueTreeState& a) : apvts (a)
 {
+    setInterceptsMouseClicks (true, true);
     startTimerHz (20);
 }
 
@@ -438,29 +566,28 @@ void EQDisplay::timerCallback()
 
 float EQDisplay::xToFreq (float x) const
 {
-    auto b = getLocalBounds().toFloat().reduced (6.0f, 24.0f);
+    auto b = getLocalBounds().toFloat().reduced (8.0f, 26.0f);
     const float t = juce::jlimit (0.0f, 1.0f, (x - b.getX()) / b.getWidth());
-    // log scale 20..20000
     return 20.0f * std::pow (1000.0f, t);
 }
 
 float EQDisplay::yToGain (float y) const
 {
-    auto b = getLocalBounds().toFloat().reduced (6.0f, 24.0f);
+    auto b = getLocalBounds().toFloat().reduced (8.0f, 26.0f);
     const float t = juce::jlimit (0.0f, 1.0f, (b.getBottom() - y) / b.getHeight());
     return -12.0f + t * 24.0f;
 }
 
 float EQDisplay::freqToX (float freq) const
 {
-    auto b = getLocalBounds().toFloat().reduced (6.0f, 24.0f);
+    auto b = getLocalBounds().toFloat().reduced (8.0f, 26.0f);
     const float t = std::log (freq / 20.0f) / std::log (1000.0f);
     return b.getX() + juce::jlimit (0.0f, 1.0f, t) * b.getWidth();
 }
 
 float EQDisplay::gainToY (float gain) const
 {
-    auto b = getLocalBounds().toFloat().reduced (6.0f, 24.0f);
+    auto b = getLocalBounds().toFloat().reduced (8.0f, 26.0f);
     const float t = (gain + 12.0f) / 24.0f;
     return b.getBottom() - juce::jlimit (0.0f, 1.0f, t) * b.getHeight();
 }
@@ -495,7 +622,7 @@ int EQDisplay::hitNode (float x, float y) const
     {
         float nx, ny;
         nodePosition (i, nx, ny);
-        if (std::hypot (x - nx, y - ny) < 12.0f)
+        if (std::hypot (x - nx, y - ny) < 14.0f)
             return i;
     }
     return -1;
@@ -547,6 +674,89 @@ void EQDisplay::mouseUp (const juce::MouseEvent&)
     draggingNode = -1;
 }
 
+void EQDisplay::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    int node = hitNode ((float) e.x, (float) e.y);
+    if (node < 0) return;
+
+    // Reset the node to flat
+    auto setParam = [&] (const juce::String& id, float v)
+    {
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (p->getNormalisableRange().convertTo0to1 (v));
+    };
+
+    if (node == 0) { setParam ("eqlfreq", 200.0f); setParam ("eqlgain", 0.0f); }
+    else if (node == 1) { setParam ("eqm1freq", 800.0f); setParam ("eqm1gain", 0.0f); setParam ("eqm1q", 1.0f); }
+    else if (node == 2) { setParam ("eqm2freq", 3000.0f); setParam ("eqm2gain", 0.0f); setParam ("eqm2q", 1.0f); }
+    else { setParam ("eqhfreq", 8000.0f); setParam ("eqhgain", 0.0f); }
+    repaint();
+}
+
+void EQDisplay::applyPreset (int index)
+{
+    auto setParam = [&] (const juce::String& id, float v)
+    {
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (p->getNormalisableRange().convertTo0to1 (v));
+    };
+
+    switch (index)
+    {
+        case 0: // Flat
+            setParam ("eqlfreq", 200.0f); setParam ("eqlgain", 0.0f);
+            setParam ("eqm1freq", 800.0f); setParam ("eqm1gain", 0.0f); setParam ("eqm1q", 1.0f);
+            setParam ("eqm2freq", 3000.0f); setParam ("eqm2gain", 0.0f); setParam ("eqm2q", 1.0f);
+            setParam ("eqhfreq", 8000.0f); setParam ("eqhgain", 0.0f);
+            break;
+        case 1: // Vocal Presence
+            setParam ("eqlfreq", 120.0f); setParam ("eqlgain", -3.0f);
+            setParam ("eqm1freq", 300.0f); setParam ("eqm1gain", 2.0f); setParam ("eqm1q", 1.2f);
+            setParam ("eqm2freq", 3000.0f); setParam ("eqm2gain", 4.0f); setParam ("eqm2q", 1.5f);
+            setParam ("eqhfreq", 10000.0f); setParam ("eqhgain", 3.0f);
+            break;
+        case 2: // Bass Boost
+            setParam ("eqlfreq", 80.0f); setParam ("eqlgain", 5.0f);
+            setParam ("eqm1freq", 250.0f); setParam ("eqm1gain", 2.0f); setParam ("eqm1q", 0.8f);
+            setParam ("eqm2freq", 1000.0f); setParam ("eqm2gain", -1.0f); setParam ("eqm2q", 1.0f);
+            setParam ("eqhfreq", 8000.0f); setParam ("eqhgain", -2.0f);
+            break;
+        case 3: // Treble Air
+            setParam ("eqlfreq", 200.0f); setParam ("eqlgain", -2.0f);
+            setParam ("eqm1freq", 1000.0f); setParam ("eqm1gain", 0.0f); setParam ("eqm1q", 1.0f);
+            setParam ("eqm2freq", 4000.0f); setParam ("eqm2gain", 3.0f); setParam ("eqm2q", 1.2f);
+            setParam ("eqhfreq", 12000.0f); setParam ("eqhgain", 6.0f);
+            break;
+        case 4: // Scoop Mids
+            setParam ("eqlfreq", 150.0f); setParam ("eqlgain", 2.0f);
+            setParam ("eqm1freq", 500.0f); setParam ("eqm1gain", -4.0f); setParam ("eqm1q", 2.0f);
+            setParam ("eqm2freq", 2000.0f); setParam ("eqm2gain", -3.0f); setParam ("eqm2q", 1.5f);
+            setParam ("eqhfreq", 8000.0f); setParam ("eqhgain", 2.0f);
+            break;
+        case 5: // Mastering
+            setParam ("eqlfreq", 60.0f); setParam ("eqlgain", 1.0f);
+            setParam ("eqm1freq", 400.0f); setParam ("eqm1gain", 0.5f); setParam ("eqm1q", 0.7f);
+            setParam ("eqm2freq", 2500.0f); setParam ("eqm2gain", 1.0f); setParam ("eqm2q", 1.0f);
+            setParam ("eqhfreq", 10000.0f); setParam ("eqhgain", 2.0f);
+            break;
+        case 6: // Dark / Warm
+            setParam ("eqlfreq", 100.0f); setParam ("eqlgain", 3.0f);
+            setParam ("eqm1freq", 600.0f); setParam ("eqm1gain", 1.0f); setParam ("eqm1q", 1.0f);
+            setParam ("eqm2freq", 1500.0f); setParam ("eqm2gain", -2.0f); setParam ("eqm2q", 1.0f);
+            setParam ("eqhfreq", 6000.0f); setParam ("eqhgain", -5.0f);
+            break;
+        case 7: // Bright
+            setParam ("eqlfreq", 180.0f); setParam ("eqlgain", -1.0f);
+            setParam ("eqm1freq", 800.0f); setParam ("eqm1gain", 0.0f); setParam ("eqm1q", 1.0f);
+            setParam ("eqm2freq", 3000.0f); setParam ("eqm2gain", 2.0f); setParam ("eqm2q", 1.0f);
+            setParam ("eqhfreq", 9000.0f); setParam ("eqhgain", 5.0f);
+            break;
+        default:
+            break;
+    }
+    repaint();
+}
+
 void EQDisplay::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat();
@@ -555,81 +765,165 @@ void EQDisplay::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.06f));
     g.drawRoundedRectangle (bounds.reduced (0.5f), 10.0f, 1.0f);
 
-    auto plot = bounds.reduced (6.0f, 24.0f);
+    auto plot = bounds.reduced (8.0f, 26.0f);
 
-    // grid
-    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    // Grid
+    g.setColour (juce::Colours::white.withAlpha (0.05f));
     for (int i = 1; i < 4; ++i)
     {
         const float y = plot.getY() + plot.getHeight() * (float) i / 4.0f;
-        g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
+        g.drawHorizontalLine ((int) y, (int) plot.getX(), (int) plot.getRight());
     }
     for (int i = 1; i < 6; ++i)
     {
         const float x = plot.getX() + plot.getWidth() * (float) i / 6.0f;
-        g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
+        g.drawVerticalLine ((int) x, (int) plot.getY(), (int) plot.getBottom());
+    }
+
+    // Frequency labels
+    g.setColour (ReverbXLookAndFeel::dimText().withAlpha (0.6f));
+    g.setFont (juce::Font (juce::FontOptions (8.0f)));
+    const float freqs[] = { 20.0f, 100.0f, 500.0f, 1000.0f, 5000.0f, 10000.0f, 20000.0f };
+    for (float f : freqs)
+    {
+        float x = freqToX (f);
+        juce::String label;
+        if (f >= 1000.0f) label = juce::String (f / 1000.0f, (f < 10000 ? 1 : 0)) + "k";
+        else label = juce::String ((int) f);
+        g.drawText (label, (int) x - 12, (int) plot.getBottom() + 2, 24, 12,
+                    juce::Justification::centred, false);
     }
 
     // 0 dB line
-    g.setColour (juce::Colours::white.withAlpha (0.18f));
-    g.drawHorizontalLine ((int) gainToY (0.0f), plot.getX(), plot.getRight());
+    g.setColour (juce::Colours::white.withAlpha (0.15f));
+    g.drawHorizontalLine ((int) gainToY (0.0f), (int) plot.getX(), (int) plot.getRight());
 
-    // magnitude curve (approximate from nodes)
+    // Gain labels
+    g.setColour (ReverbXLookAndFeel::dimText().withAlpha (0.6f));
+    g.setFont (juce::Font (juce::FontOptions (8.0f)));
+    for (int db = -12; db <= 12; db += 6)
+    {
+        if (db == 0) continue;
+        float y = gainToY ((float) db);
+        g.drawText (juce::String (db) + " dB", (int) plot.getX() - 42, (int) y - 6, 38, 12,
+                    juce::Justification::centredRight, false);
+    }
+
+    // Magnitude curve
     juce::Path curve;
-    const int steps = 80;
+    const int steps = 120;
     for (int i = 0; i <= steps; ++i)
     {
         const float t = (float) i / (float) steps;
         const float freq = 20.0f * std::pow (1000.0f, t);
         const float x = plot.getX() + t * plot.getWidth();
-        // simple: sum of node gains weighted by proximity
-        float gain = 0.0f;
-        const float nodes[4][2] = {
-            { apvts.getRawParameterValue ("eqlfreq")->load(), apvts.getRawParameterValue ("eqlgain")->load() },
-            { apvts.getRawParameterValue ("eqm1freq")->load(), apvts.getRawParameterValue ("eqm1gain")->load() },
-            { apvts.getRawParameterValue ("eqm2freq")->load(), apvts.getRawParameterValue ("eqm2gain")->load() },
-            { apvts.getRawParameterValue ("eqhfreq")->load(), apvts.getRawParameterValue ("eqhgain")->load() }
-        };
-        for (int n = 0; n < 4; ++n)
+
+        // Compute combined magnitude from all bands
+        float gainDb = 0.0f;
+        // Low shelf contribution
         {
-            const float df = std::log (freq / juce::jmax (20.0f, nodes[n][0])) / std::log (2.0f);
-            const float w = std::exp (-0.5f * df * df * 0.5f);
-            gain += nodes[n][1] * w;
+            float fc = apvts.getRawParameterValue ("eqlfreq")->load();
+            float gDb = apvts.getRawParameterValue ("eqlgain")->load();
+            // Simple shelf approximation
+            float ratio = freq / fc;
+            float shelfGain = gDb / (1.0f + ratio * ratio * 0.5f);
+            gainDb += shelfGain;
         }
-        const float y = gainToY (juce::jlimit (-12.0f, 12.0f, gain));
+        // Mid1 peak
+        {
+            float fc = apvts.getRawParameterValue ("eqm1freq")->load();
+            float gDb = apvts.getRawParameterValue ("eqm1gain")->load();
+            float q = apvts.getRawParameterValue ("eqm1q")->load();
+            float df = std::log (freq / juce::jmax (20.0f, fc)) / std::log (2.0f);
+            float bw = 1.0f / juce::jmax (0.3f, q);
+            float w = std::exp (-0.5f * (df / bw) * (df / bw));
+            gainDb += gDb * w;
+        }
+        // Mid2 peak
+        {
+            float fc = apvts.getRawParameterValue ("eqm2freq")->load();
+            float gDb = apvts.getRawParameterValue ("eqm2gain")->load();
+            float q = apvts.getRawParameterValue ("eqm2q")->load();
+            float df = std::log (freq / juce::jmax (20.0f, fc)) / std::log (2.0f);
+            float bw = 1.0f / juce::jmax (0.3f, q);
+            float w = std::exp (-0.5f * (df / bw) * (df / bw));
+            gainDb += gDb * w;
+        }
+        // High shelf
+        {
+            float fc = apvts.getRawParameterValue ("eqhfreq")->load();
+            float gDb = apvts.getRawParameterValue ("eqhgain")->load();
+            float ratio = fc / freq;
+            float shelfGain = gDb / (1.0f + ratio * ratio * 0.5f);
+            gainDb += shelfGain;
+        }
+
+        const float y = gainToY (juce::jlimit (-12.0f, 12.0f, gainDb));
         if (i == 0) curve.startNewSubPath (x, y);
         else curve.lineTo (x, y);
     }
-    g.setColour (ReverbXLookAndFeel::accent().withAlpha (0.85f));
+
+    // Fill under curve
+    {
+        juce::Path fill = curve;
+        fill.lineTo (plot.getRight(), gainToY (0.0f));
+        fill.lineTo (plot.getX(), gainToY (0.0f));
+        fill.closeSubPath();
+        g.setColour (ReverbXLookAndFeel::accent().withAlpha (0.08f));
+        g.fillPath (fill);
+    }
+
+    g.setColour (ReverbXLookAndFeel::accent().withAlpha (0.9f));
     g.strokePath (curve, juce::PathStrokeType (2.0f));
 
-    // nodes
-    const juce::String labels[4] = { "LOW", "MID1", "MID2", "HIGH" };
-    const juce::Colour cols[4] = { ReverbXLookAndFeel::accent2(), ReverbXLookAndFeel::accent(),
-                                   ReverbXLookAndFeel::accentSoft(), ReverbXLookAndFeel::accent2().brighter (0.3f) };
+    // Nodes
+    const juce::String labels[4] = { "LOW", "MID 1", "MID 2", "HIGH" };
+    const juce::Colour cols[4] = {
+        ReverbXLookAndFeel::accent2(),
+        ReverbXLookAndFeel::accent(),
+        ReverbXLookAndFeel::accentSoft(),
+        ReverbXLookAndFeel::accent2().brighter (0.4f)
+    };
+
     for (int i = 0; i < 4; ++i)
     {
         float nx, ny;
         nodePosition (i, nx, ny);
+
+        // Glow
+        g.setColour (cols[i].withAlpha (0.3f));
+        g.fillEllipse (nx - 12.0f, ny - 12.0f, 24.0f, 24.0f);
+
+        // Node body
         g.setColour (cols[i]);
         g.fillEllipse (nx - 7.0f, ny - 7.0f, 14.0f, 14.0f);
+
+        // Inner highlight
+        g.setColour (juce::Colours::white.withAlpha (0.6f));
+        g.fillEllipse (nx - 3.0f, ny - 3.0f, 6.0f, 6.0f);
+
+        // Border
         g.setColour (juce::Colours::white.withAlpha (0.8f));
         g.drawEllipse (nx - 7.0f, ny - 7.0f, 14.0f, 14.0f, 1.2f);
+
+        // Label
         g.setColour (ReverbXLookAndFeel::text());
-        g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
-        g.drawText (labels[i], (int) nx - 16, (int) ny + 9, 32, 12, juce::Justification::centred, false);
+        g.setFont (juce::Font (juce::FontOptions (8.5f, juce::Font::bold)));
+        g.drawText (labels[i], (int) nx - 20, (int) ny + 10, 40, 12,
+                    juce::Justification::centred, false);
     }
 
-    // title
+    // Title
     g.setColour (ReverbXLookAndFeel::dimText());
     g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-    g.drawText ("WET EQ  (drag nodes)", bounds.removeFromTop (16).toNearestInt(), juce::Justification::centredLeft, false);
+    g.drawText ("WET EQ  (drag nodes, dbl-click to reset)", bounds.removeFromTop (16).toNearestInt(),
+                juce::Justification::centredLeft, false);
 }
 
 //==============================================================================
 ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), apvts (p.apvts),
-      wave (p), liquidCube (apvts), eqDisplay (apvts)
+    : AudioProcessorEditor (&p), apvts (p.apvts),
+      wave (p), cubeMixer (apvts), eqDisplay (apvts)
 {
     setLookAndFeel (&lnf);
     setSize (kWidth, kHeight);
@@ -637,13 +931,13 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
     titleLabel.setText ("MUSART REVERB", juce::dontSendNotification);
     titleLabel.setJustificationType (juce::Justification::centred);
     titleLabel.setColour (juce::Label::textColourId, ReverbXLookAndFeel::text());
-    titleLabel.setFont (juce::Font (juce::FontOptions (28.0f, juce::Font::bold)));
+    titleLabel.setFont (juce::Font (juce::FontOptions (26.0f, juce::Font::bold)));
     addAndMakeVisible (titleLabel);
 
     presetCaption.setText ("PRESET", juce::dontSendNotification);
     presetCaption.setJustificationType (juce::Justification::centredLeft);
     presetCaption.setColour (juce::Label::textColourId, ReverbXLookAndFeel::dimText());
-    presetCaption.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+    presetCaption.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
     addAndMakeVisible (presetCaption);
 
     presetBox.addItemList ({ "Init", "Cinematic Hall", "Deep Space", "Dark Plate",
@@ -660,7 +954,7 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
         apvts, "bypass", bypassButton);
 
     addAndMakeVisible (wave);
-    addAndMakeVisible (liquidCube);
+    addAndMakeVisible (cubeMixer);
     addAndMakeVisible (eqDisplay);
 
     const juce::StringArray names { "ROOM", "PLATE 1", "PLATE 2", "HALL", "SHIMMER" };
@@ -702,6 +996,19 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
 
     if (lowCurve != nullptr) addAndMakeVisible (*lowCurve);
     if (highCurve != nullptr) addAndMakeVisible (*highCurve);
+
+    // EQ preset combo
+    eqCaption.setText ("EQ PRESET", juce::dontSendNotification);
+    eqCaption.setJustificationType (juce::Justification::centredLeft);
+    eqCaption.setColour (juce::Label::textColourId, ReverbXLookAndFeel::dimText());
+    eqCaption.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    addAndMakeVisible (eqCaption);
+
+    eqPresetBox.addItemList ({ "Flat", "Vocal Presence", "Bass Boost", "Treble Air",
+                               "Scoop Mids", "Mastering", "Dark / Warm", "Bright" }, 1);
+    eqPresetBox.setSelectedId (1, juce::dontSendNotification);
+    eqPresetBox.onChange = [this] { applyEQPreset (eqPresetBox.getSelectedId() - 1); };
+    addAndMakeVisible (eqPresetBox);
 
     updateModeButtons();
     startTimerHz (12);
@@ -885,6 +1192,12 @@ void ReverbXAudioProcessorEditor::applyPreset (int index)
     repaint();
 }
 
+void ReverbXAudioProcessorEditor::applyEQPreset (int index)
+{
+    eqDisplay.applyPreset (index);
+    repaint();
+}
+
 void ReverbXAudioProcessorEditor::updateModeButtons()
 {
     if (auto* raw = apvts.getRawParameterValue ("mode"))
@@ -904,7 +1217,7 @@ void ReverbXAudioProcessorEditor::timerCallback()
     updateModeButtons();
     if (lowCurve != nullptr) lowCurve->repaint();
     if (highCurve != nullptr) highCurve->repaint();
-    liquidCube.repaint();
+    cubeMixer.repaint();
     eqDisplay.repaint();
     wave.repaint();
 }
@@ -946,28 +1259,28 @@ void ReverbXAudioProcessorEditor::resized()
     area.removeFromTop (6);
 
     // wave display
-    wave.setBounds (area.removeFromTop (150));
-    area.removeFromTop (10);
+    wave.setBounds (area.removeFromTop (130));
+    area.removeFromTop (8);
 
     // mode pills
-    auto pillRow = area.removeFromTop (34);
-    const int pillWidth = 118;
+    auto pillRow = area.removeFromTop (32);
+    const int pillWidth = 112;
     const int pillGap = 6;
     const int totalWidth = 5 * pillWidth + 4 * pillGap;
     const int pillStartX = pillRow.getCentreX() - totalWidth / 2;
     for (int i = 0; i < 5; ++i)
         modeButtons[(size_t) i].setBounds (pillStartX + i * (pillWidth + pillGap),
-                                           pillRow.getY(), pillWidth, 34);
+                                           pillRow.getY(), pillWidth, 32);
 
-    area.removeFromTop (14);
+    area.removeFromTop (10);
 
-    // middle: left params, centre liquid cube, right params
-    auto middle = area.removeFromTop (230);
-    auto leftCol = middle.removeFromLeft (300);
-    auto rightCol = middle.removeFromRight (300);
+    // middle: left params, centre cube, right params
+    auto middle = area.removeFromTop (200);
+    auto leftCol = middle.removeFromLeft (290);
+    auto rightCol = middle.removeFromRight (290);
     auto centre = middle;
 
-    const int rowGap = 10;
+    const int rowGap = 8;
     auto placeColumn = [] (juce::Rectangle<int> column, Capsule& a, Capsule& b, Capsule& c)
     {
         const int h = kCapsuleHeight;
@@ -981,29 +1294,36 @@ void ReverbXAudioProcessorEditor::resized()
     placeColumn (leftCol, preDelay, decay, size);
     placeColumn (rightCol, diffusion, modRate, modDepth);
 
-    liquidCube.setBounds (centre.withSizeKeepingCentre (200, 200).translated (0, -4));
+    cubeMixer.setBounds (centre.withSizeKeepingCentre (170, 170).translated (0, -4));
 
-    area.removeFromTop (10);
+    area.removeFromTop (8);
 
     // EQ display
-    eqDisplay.setBounds (area.removeFromTop (150));
-    area.removeFromTop (10);
+    eqDisplay.setBounds (area.removeFromTop (140));
+    area.removeFromTop (6);
+
+    // EQ preset row
+    auto eqPresetRow = area.removeFromTop (28);
+    eqCaption.setBounds (eqPresetRow.removeFromLeft (90).withSizeKeepingCentre (90, 16));
+    eqPresetBox.setBounds (eqPresetRow.removeFromLeft (180).withSizeKeepingCentre (180, 24));
+
+    area.removeFromTop (6);
 
     // tone curves + ducking
-    auto bottom = area.removeFromTop (84);
+    auto bottom = area.removeFromTop (72);
     if (lowCurve != nullptr)
-        lowCurve->setBounds (bottom.removeFromLeft (250));
-    bottom.removeFromLeft (16);
+        lowCurve->setBounds (bottom.removeFromLeft (240));
+    bottom.removeFromLeft (12);
     if (highCurve != nullptr)
-        highCurve->setBounds (bottom.removeFromRight (250));
-    ducking.slider.setBounds (bottom.withSizeKeepingCentre (juce::jmin (260, bottom.getWidth()), kCapsuleHeight));
+        highCurve->setBounds (bottom.removeFromRight (240));
+    ducking.slider.setBounds (bottom.withSizeKeepingCentre (juce::jmin (240, bottom.getWidth()), kCapsuleHeight));
 
-    area.removeFromTop (10);
+    area.removeFromTop (6);
 
     // last row: shimmer, sidechain, sc rate, clean, air, output
     auto lastRow = area.removeFromTop (kCapsuleHeight);
     const int count = 6;
-    const int gap = 8;
+    const int gap = 6;
     const int cellWidth = (lastRow.getWidth() - (count - 1) * gap) / count;
 
     Capsule* extras[count] = { &shimmer, &pulse, &pulseRate, &clean, &air, &output };

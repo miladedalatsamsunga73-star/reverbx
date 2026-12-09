@@ -61,14 +61,15 @@ private:
     juce::String title;
 };
 
-// Liquid cube: square container with animated purple liquid. Drag vertically to set Mix.
-class LiquidCube : public juce::Component, private juce::Timer
+// 3D cube mixer: cube-shaped, animated liquid inside, drag vertically to set Mix.
+class CubeMixer : public juce::Component, private juce::Timer
 {
 public:
-    LiquidCube (juce::AudioProcessorValueTreeState& apvts);
+    CubeMixer (juce::AudioProcessorValueTreeState& apvts);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     void timerCallback() override;
@@ -77,11 +78,12 @@ private:
 
     juce::AudioProcessorValueTreeState& apvts;
     float phase = 0.0f;
+    float rotY = 0.0f;
     float dragStartY = 0.0f;
     float dragStartMix = 0.5f;
 };
 
-// FabFilter-style wet EQ display with draggable nodes.
+// FabFilter-style wet EQ display with draggable nodes + presets.
 class EQDisplay : public juce::Component, private juce::Timer
 {
 public:
@@ -90,6 +92,9 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+
+    void applyPreset (int index);
 
 private:
     void timerCallback() override;
@@ -126,18 +131,19 @@ private:
     void addCapsule (Capsule& c, const juce::String& id, const juce::String& name);
     void setPlainValue (const juce::String& id, float value);
     void applyPreset (int index);
+    void applyEQPreset (int index);
     void updateModeButtons();
 
-    ReverbXAudioProcessor& processor;
     juce::AudioProcessorValueTreeState& apvts;
     ReverbXLookAndFeel lnf;
 
     juce::ComboBox presetBox;
+    juce::ComboBox eqPresetBox;
     juce::TextButton bypassButton { "BYPASS" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
 
     WaveDisplay wave;
-    LiquidCube liquidCube;
+    CubeMixer cubeMixer;
     EQDisplay eqDisplay;
 
     std::array<juce::TextButton, 5> modeButtons;
@@ -148,7 +154,7 @@ private:
 
     std::unique_ptr<ToneCurve> lowCurve, highCurve;
 
-    juce::Label titleLabel, presetCaption;
+    juce::Label titleLabel, presetCaption, eqCaption;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReverbXAudioProcessorEditor)
 };
