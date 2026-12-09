@@ -32,7 +32,7 @@ juce_add_plugin(MUSARTReverb
   PRODUCT_NAME "MUSART REVERB"
   DESCRIPTION "Deep cinematic algorithmic reverb with ducking, shimmer, sidechain and air"
   IS_SYNTH FALSE
-  NEEDS_MIDI_INPUT FALSE
+  NEEDS_MIDI_INPUT TRUE
   NEEDS_MIDI_OUTPUT FALSE
   IS_MIDI_EFFECT FALSE
   EDITOR_WANTS_KEYBOARD_FOCUS FALSE

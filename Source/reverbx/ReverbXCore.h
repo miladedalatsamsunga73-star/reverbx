@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <vector>
 
@@ -323,6 +324,15 @@ struct Params
     float pulse = 0.0f;        // 0..1 (sidechain pump)
     float pulseHz = 1.0f;
     float air = 0.35f;         // 0..1 high-frequency air shelf
+    // sidechain advanced
+    float scAttack = 10.0f;    // ms
+    float scRelease = 200.0f;  // ms
+    float scThreshold = 0.0f;  // 0..1 input level threshold
+    float scRatio = 4.0f;      // compression ratio
+    // dry / wet / drive
+    float dryGain = 1.0f;      // 0..2
+    float wetGain = 1.0f;      // 0..2
+    float drive = 0.0f;        // 0..1 saturation
     // wet EQ (FabFilter-style)
     float eqLowFreq = 200.0f;  // Hz
     float eqLowGain = 0.0f;    // dB
@@ -404,9 +414,13 @@ public:
         shimmerUnit.clear();
         envFollower.reset();
         pulsePhase = 0.0f;
+        dcX[0] = dcX[1] = 0.0f;
+        dcY[0] = dcY[1] = 0.0f;
         smoothedMix = 0.0f;
         smoothedOut = 1.0f;
     }
+
+    float getGainReduction() const { return gainReduction.load(); }
 
     void process (float* left, float* right, int numSamples, const Params& pIn)
     {
@@ -488,7 +502,7 @@ public:
         for (int i = 0; i < kNumLines; ++i)
         {
             lineLen[i] = clampf (lineLength[i] * sizeScale, 8.0f, (float) lines[i].getLength() - 4.0f);
-            feedback[i] = clampf (std::pow (10.0f, -3.0f * lineLen[i] / (rt60 * (float) fs)), 0.0f, 0.99997f);
+            feedback[i] = clampf (std::pow (10.0f, -3.0f * lineLen[i] / (rt60 * (float) fs)), 0.0f, 0.995f);
         }
 
         // -------- modulation: moving read taps break up the metallic ring
@@ -505,6 +519,10 @@ public:
         const float pulseInc = clampf (p.pulseHz, 0.02f, 20.0f) / (float) fs;
         const float width = clampf (p.width, 0.0f, 2.0f) * 0.5f;
 
+        // configure envelope follower once per block (not per sample)
+        envFollower.setTimes (fs, p.scAttack, p.scRelease);
+
+        float lastDuckGain = 1.0f;
         for (int n = 0; n < numSamples; ++n)
         {
             const float dryL = left[n];
@@ -514,7 +532,7 @@ public:
             const float env = envFollower.process (0.5f * (dryL + dryR));
             const float envNorm = clampf (env * 4.0f, 0.0f, 1.0f);
 
-            const float dynamicDecayMul = 1.0f - 0.35f * cleanAmt * (1.0f - envNorm);
+        const float dynamicDecayMul = 1.0f - 0.35f * cleanAmt * (1.0f - envNorm);
 
             // -------- pre-delay
             preDelay[0].write (dryL);
@@ -555,12 +573,16 @@ public:
             // shimmer: pitch-shift the tail one octave up and feed it back
             const float tailMono = 0.125f * (injected[0] + injected[1] + injected[2] + injected[3]
                                              + injected[4] + injected[5] + injected[6] + injected[7]);
-            const float shimmerSignal = shimmerUnit.process (tailMono) * shimmerAmt;
+            // Gate shimmer hard to input level: no dissonant octave-up when silent.
+            const float shimmerGate = (envNorm > 0.01f) ? envNorm : 0.0f;
+            const float shimmerSignal = shimmerUnit.process (tailMono) * shimmerAmt * shimmerGate * (0.3f + 0.7f * shimmerGate);
 
             for (int i = 0; i < kNumLines; ++i)
             {
                 const float source = (i % 2 == 0) ? inL : inR;
                 float w = injected[i] + 0.35f * source + shimmerSignal * (i == 0 || i == 1 ? 1.0f : 0.35f);
+                // soft saturation in feedback path to prevent harsh peaks
+                w = std::tanh (w * 0.5f) * 2.0f;
                 lines[i].write (clampf (w, -8.0f, 8.0f));
             }
 
@@ -569,8 +591,19 @@ public:
             float wetR = 0.5f * (v[1] + v[3] + v[5] + v[7]);
 
             // -------- tone
-            wetL = highCutFilter[0].process (lowCutFilter[0].process (wetL)) * 1.5f;
-            wetR = highCutFilter[1].process (lowCutFilter[1].process (wetR)) * 1.5f;
+            wetL = highCutFilter[0].process (lowCutFilter[0].process (wetL));
+            wetR = highCutFilter[1].process (lowCutFilter[1].process (wetR));
+
+            // -------- DC blocker on wet tail (prevents low-frequency buildup / harshness)
+            {
+                const float r = 0.995f;
+                const float yL = wetL - dcX[0] + r * dcY[0];
+                const float yR = wetR - dcX[1] + r * dcY[1];
+                dcX[0] = wetL; dcY[0] = yL;
+                dcX[1] = wetR; dcY[1] = yR;
+                wetL = yL;
+                wetR = yR;
+            }
 
             // -------- air shelf (boosts high frequencies for "air")
             {
@@ -605,11 +638,13 @@ public:
             }
 
             // -------- ducking and clean
-            const float duckGain = 1.0f - duckDepth * envNorm;
+            const float scExcess = clampf ((envNorm - clampf (p.scThreshold, 0.0f, 1.0f)) * clampf (p.scRatio, 1.0f, 20.0f), 0.0f, 1.0f);
+            const float duckGain = 1.0f - duckDepth * (0.5f * envNorm + 0.5f * scExcess);
             const float cleanGain = 1.0f - 0.45f * cleanAmt * envNorm;
 
             wetL *= pulseGain * duckGain * cleanGain;
             wetR *= pulseGain * duckGain * cleanGain;
+            lastDuckGain = duckGain;
 
             // -------- width (mid / side)
             const float mid = 0.5f * (wetL + wetR);
@@ -623,9 +658,23 @@ public:
 
             const float m = smoothedMix;
             const float g = smoothedOut;
-            left[n] = (dryL * (1.0f - m) + wetL * m) * g;
-            right[n] = (dryR * (1.0f - m) + wetR * m) * g;
+            float wL = wetL, wR = wetR;
+            const float drv = clampf (p.drive, 0.0f, 1.0f);
+            if (drv > 0.001f)
+            {
+                const float dg = 1.0f + drv * 3.0f;
+                wL = std::tanh (wL * dg) * (1.0f + drv * 0.2f);
+                wR = std::tanh (wR * dg) * (1.0f + drv * 0.2f);
+            }
+            const float dryG = clampf (p.dryGain, 0.0f, 2.0f);
+            const float wetG = clampf (p.wetGain, 0.0f, 2.0f);
+            left[n] = (dryL * dryG * (1.0f - m) + wL * wetG * m) * g;
+            right[n] = (dryR * dryG * (1.0f - m) + wR * wetG * m) * g;
+            // soft clip output
+            left[n] = std::tanh (left[n]);
+            right[n] = std::tanh (right[n]);
         }
+        gainReduction.store (lastDuckGain);
     }
 
 private:
@@ -673,7 +722,10 @@ private:
     OnePole airLp[2];
     Biquad eqLow[2], eqMid1[2], eqMid2[2], eqHigh[2];
 
-    float pulsePhase = 0.0f;
+            float pulsePhase = 0.0f;
+        float dcX[2] = { 0.0f, 0.0f };
+        float dcY[2] = { 0.0f, 0.0f };
+        std::atomic<float> gainReduction { 1.0f };
     float smoothedMix = 0.0f;
     float smoothedOut = 1.0f;
 };

@@ -33,6 +33,19 @@ public:
     static juce::Colour accentSoft() { return juce::Colour (0xffc084fc); }
     static juce::Colour text() { return juce::Colour (0xfff1f5f9); }
     static juce::Colour dimText() { return juce::Colour (0xff94a3b8); }
+    // Vivid accents for EQ bands and UI highlights
+    static juce::Colour cyan() { return juce::Colour (0xff22d3ee); }
+    static juce::Colour magenta() { return juce::Colour (0xffec4899); }
+    static juce::Colour amber() { return juce::Colour (0xfff59e0b); }
+    static juce::Colour green() { return juce::Colour (0xff34d399); }
+    static juce::Colour pink() { return juce::Colour (0xfff472b6); }
+    static juce::Colour orange() { return juce::Colour (0xfff97316); }
+    static juce::Colour teal() { return juce::Colour (0xff2dd4bf); }
+    static juce::Colour violet() { return juce::Colour (0xffa78bfa); }
+    static juce::Colour rose() { return juce::Colour (0xfff43f5e); }
+    static juce::Colour gold() { return juce::Colour (0xfffbbf24); }
+    static juce::Colour lime() { return juce::Colour (0xffa3e635); }
+    static juce::Colour sky() { return juce::Colour (0xff38bdf8); }
 };
 
 class WaveDisplay : public juce::Component, private juce::Timer
@@ -49,6 +62,35 @@ private:
     float phase = 0.0f;
 };
 
+class ParticleField : public juce::Component, private juce::Timer
+{
+public:
+    explicit ParticleField (ReverbXAudioProcessor&);
+    void paint (juce::Graphics&) override;
+
+private:
+    void timerCallback() override;
+    ReverbXAudioProcessor& processor;
+    struct Particle { float x, y, vx, vy, life, size; juce::Colour col; };
+    std::vector<Particle> particles;
+    std::array<bool, 128> wasActive {};
+    float audioLevel = 0.0f;
+};
+
+class FreqCutRange : public juce::Component
+{
+public:
+    FreqCutRange (juce::AudioProcessorValueTreeState& apvts);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    juce::AudioProcessorValueTreeState& apvts;
+    int dragging = 0; // 0 none, 1 low, 2 high
+};
+
 class ToneCurve : public juce::Component
 {
 public:
@@ -61,7 +103,7 @@ private:
     juce::String title;
 };
 
-// 3D cube mixer: cube-shaped, animated liquid inside, drag vertically to set Mix.
+// 3D room cube: size scales the room, liquid level = reverb intensity (mix).
 class CubeMixer : public juce::Component, private juce::Timer
 {
 public:
@@ -69,18 +111,29 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     void timerCallback() override;
     float mixValue() const;
     void setMix (float v);
+    float sizeValue() const;
+    void setSize (float v);
+    int currentMode() const;
+    int currentShape() const;
+    void setShape (int v);
 
     juce::AudioProcessorValueTreeState& apvts;
     float phase = 0.0f;
     float rotY = 0.0f;
     float dragStartY = 0.0f;
     float dragStartMix = 0.5f;
+    float dragStartX = 0.0f;
+    float dragStartSize = 0.7f;
+    int dragMode = 0; // 0 undecided, 1 mix, 2 size
+    bool shapeDrag = false;
 };
 
 // FabFilter-style wet EQ display with draggable nodes + presets.
@@ -99,6 +152,11 @@ public:
 private:
     void timerCallback() override;
     void nodePosition (int node, float& x, float& y) const;
+    // Left/right cut faders (low-cut / high-cut frequency)
+    float leftFaderX() const;
+    float rightFaderX() const;
+    juce::Rectangle<float> leftFaderBounds() const;
+    juce::Rectangle<float> rightFaderBounds() const;
     int hitNode (float x, float y) const;
     float xToFreq (float x) const;
     float yToGain (float y) const;
@@ -107,6 +165,17 @@ private:
 
     juce::AudioProcessorValueTreeState& apvts;
     int draggingNode = -1;
+    int draggingCut = 0; // 0 none, 1 left (lowcut), 2 right (highcut)
+    float phase = 0.0f;
+};
+
+class LogoComponent : public juce::Component, private juce::Timer
+{
+public:
+    LogoComponent();
+    void paint (juce::Graphics&) override;
+private:
+    void timerCallback() override;
     float phase = 0.0f;
 };
 
@@ -147,20 +216,26 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> pulseDivAttachment;
 
     WaveDisplay wave;
+    ParticleField particles;
     CubeMixer cubeMixer;
     EQDisplay eqDisplay;
+    FreqCutRange freqCut;
 
     std::array<juce::TextButton, 5> modeButtons;
+    std::array<juce::TextButton, 4> shapeButtons;
     int currentMode = -1;
     float bgPhase = 0.0f;
 
     Capsule preDelay, decay, size, diffusion, modRate, modDepth;
     Capsule ducking, shimmer, pulse, pulseRate, clean, air, output;
     Capsule damp, width;
+    Capsule scAttack, scRelease, scThreshold, scRatio;
+    Capsule dry, wet, drive;
 
     std::unique_ptr<ToneCurve> lowCurve, highCurve;
 
-    juce::Label titleLabel, presetCaption, eqCaption;
+    juce::Label titleLabel, presetCaption, eqCaption, scGRLabel;
+    LogoComponent logo;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReverbXAudioProcessorEditor)
 };

@@ -5,13 +5,16 @@ namespace
 {
 juce::StringArray pulseDivisions()
 {
-    return { "1/1", "1/2", "1/4", "1/8", "1/16" };
+    return { "1/1", "1/2", "1/2D", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T",
+             "1/16", "1/16D", "1/16T", "1/32" };
 }
 
 float divisionInBeats (int index)
 {
-    const float beats[] = { 4.0f, 2.0f, 1.0f, 0.5f, 0.25f };
-    return beats[juce::jlimit (0, 4, index)];
+    const float beats[] = { 4.0f, 2.0f, 3.0f, 1.0f, 1.5f, 2.0f / 3.0f,
+                            0.5f, 0.75f, 1.0f / 3.0f,
+                            0.25f, 0.375f, 0.1666667f, 0.125f };
+    return beats[juce::jlimit (0, 12, index)];
 }
 } // namespace
 
@@ -21,6 +24,7 @@ ReverbXAudioProcessor::ReverbXAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
+    for (int i = 0; i < 128; ++i) noteVel[(size_t) i].store (0);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ReverbXAudioProcessor::createParameterLayout()
@@ -31,6 +35,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbXAudioProcessor::creat
     layout.add (std::make_unique<AudioParameterChoice> (
         ParameterID { "mode", 1 }, "Mode",
         StringArray { "Room", "Plate 1", "Plate 2", "Hall", "Shimmer" }, 3));
+
+    layout.add (std::make_unique<AudioParameterChoice> (
+        ParameterID { "geom", 1 }, "Shape",
+        StringArray { "Cube", "Cylinder", "Sphere", "Room" }, 3));
 
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { "predelay", 1 }, "Pre-Delay", NormalisableRange<float> (0.0f, 250.0f, 0.1f), 28.0f));
@@ -70,6 +78,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbXAudioProcessor::creat
 
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { "air", 1 }, "Air", NormalisableRange<float> (0.0f, 1.0f), 0.35f));
+
+    // Sidechain advanced
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "scattack", 1 }, "SC Attack", NormalisableRange<float> (1.0f, 100.0f, 0.1f, 0.4f), 10.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "screlease", 1 }, "SC Release", NormalisableRange<float> (20.0f, 1000.0f, 1.0f, 0.4f), 200.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "scthreshold", 1 }, "SC Threshold", NormalisableRange<float> (0.0f, 1.0f), 0.1f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "scration", 1 }, "SC Ratio", NormalisableRange<float> (1.0f, 20.0f, 0.1f, 0.4f), 4.0f));
+
+    // Dry / Wet / Drive
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "drygain", 1 }, "Dry", NormalisableRange<float> (0.0f, 2.0f, 0.01f), 1.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "wetgain", 1 }, "Wet", NormalisableRange<float> (0.0f, 2.0f, 0.01f), 1.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "drive", 1 }, "Drive", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
 
     // Wet EQ bands
     layout.add (std::make_unique<AudioParameterFloat> (
@@ -135,6 +161,13 @@ reverbx::Params ReverbXAudioProcessor::getParams() const
     p.shimmer = apvts.getRawParameterValue ("shimmer")->load();
     p.pulse = apvts.getRawParameterValue ("pulse")->load();
     p.air = apvts.getRawParameterValue ("air")->load();
+    p.scAttack = apvts.getRawParameterValue ("scattack")->load();
+    p.scRelease = apvts.getRawParameterValue ("screlease")->load();
+    p.scThreshold = apvts.getRawParameterValue ("scthreshold")->load();
+    p.scRatio = apvts.getRawParameterValue ("scration")->load();
+    p.dryGain = apvts.getRawParameterValue ("drygain")->load();
+    p.wetGain = apvts.getRawParameterValue ("wetgain")->load();
+    p.drive = apvts.getRawParameterValue ("drive")->load();
     p.eqLowFreq = apvts.getRawParameterValue ("eqlfreq")->load();
     p.eqLowGain = apvts.getRawParameterValue ("eqlgain")->load();
     p.eqMid1Freq = apvts.getRawParameterValue ("eqm1freq")->load();
@@ -179,7 +212,23 @@ bool ReverbXAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 void ReverbXAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    juce::ignoreUnused (midi);
+    // Track MIDI notes for particle visualization
+    for (const auto metadata : midi)
+    {
+        const auto msg = metadata.getMessage();
+        if (msg.isNoteOn())
+        {
+            const int n = msg.getNoteNumber();
+            if (n >= 0 && n < 128)
+                noteVel[(size_t) n].store (msg.getVelocity());
+        }
+        else if (msg.isNoteOff())
+        {
+            const int n = msg.getNoteNumber();
+            if (n >= 0 && n < 128)
+                noteVel[(size_t) n].store (0);
+        }
+    }
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
@@ -215,6 +264,11 @@ void ReverbXAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
         tailLevel.store (sum / (float) numChannels);
     }
+}
+
+float ReverbXAudioProcessor::getSCGainReduction() const
+{
+    return engine.getGainReduction();
 }
 
 juce::AudioProcessorEditor* ReverbXAudioProcessor::createEditor()
