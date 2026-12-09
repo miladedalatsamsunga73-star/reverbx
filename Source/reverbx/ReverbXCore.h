@@ -58,6 +58,7 @@ public:
 
     inline void write (float x)
     {
+        if (std::fabs (x) < 1e-20f) x = 0.0f;
         data[(size_t) pos] = x;
         if (++pos >= length) pos = 0;
     }
@@ -82,7 +83,9 @@ public:
 
     inline float process (float x)
     {
+        if (std::fabs (x) < 1e-20f) x = 0.0f;
         z = x + coef * (z - x);
+        if (std::fabs (z) < 1e-20f) z = 0.0f;
         return z;
     }
 
@@ -181,6 +184,7 @@ public:
 
         if (++writePos >= size) writePos = 0;
 
+        if (std::fabs (out) < 1e-20f) out = 0.0f;
         return out;
     }
 
@@ -210,6 +214,7 @@ public:
         const float rect = std::fabs (x);
         const float c = rect > env ? attack : release;
         env = rect + c * (env - rect);
+        if (std::fabs (env) < 1e-20f) env = 0.0f;
         return env;
     }
 
@@ -236,8 +241,9 @@ struct Params
     float modDepth = 0.32f;    // 0..1
     float width = 1.0f;        // 0..2
     float shimmer = 0.0f;      // 0..1
-    float pulse = 0.0f;        // 0..1
+    float pulse = 0.0f;        // 0..1 (sidechain pump)
     float pulseHz = 1.0f;
+    float air = 0.35f;         // 0..1 high-frequency air shelf
     float ducking = 0.0f;      // 0..1
     float clean = 0.0f;        // 0..1 tail control
     float mix = 0.5f;          // 0..1
@@ -274,6 +280,10 @@ public:
         lowCutFilter[1].reset();
         highCutFilter[0].reset();
         highCutFilter[1].reset();
+        airLp[0].setCutoff (5200.0f, sampleRate);
+        airLp[1].setCutoff (5200.0f, sampleRate);
+        airLp[0].reset();
+        airLp[1].reset();
 
         smoothedMix = 0.0f;
         smoothedOut = 1.0f;
@@ -288,6 +298,7 @@ public:
             for (int i = 0; i < 4; ++i) diffuser[c][i].clear();
             lowCutFilter[c].reset();
             highCutFilter[c].reset();
+            airLp[c].reset();
         }
 
         for (int i = 0; i < kNumLines; ++i)
@@ -326,13 +337,13 @@ public:
                 modeSize = 0.95f; modeDamp = 0.75f; modePredelay = 14.0f; modeDiffusion = 1.1f;
                 modeDecay = 1.0f;
                 break;
-            case 3:  // HALL
-                modeSize = 1.25f; modeDamp = 0.55f; modePredelay = 22.0f; modeDiffusion = 1.05f;
-                modeDecay = 1.15f; modeDepth = 1.15f;
+            case 3:  // HALL (cinematic)
+                modeSize = 1.45f; modeDamp = 0.45f; modePredelay = 32.0f; modeDiffusion = 1.2f;
+                modeDecay = 1.35f; modeDepth = 1.3f;
                 break;
             case 4:  // SHIMMER
-                modeSize = 1.15f; modeDamp = 0.5f; modePredelay = 18.0f;
-                modeShimmer = 0.35f; modeDecay = 1.2f; modeDepth = 1.3f;
+                modeSize = 1.2f; modeDamp = 0.4f; modePredelay = 24.0f;
+                modeShimmer = 0.5f; modeDecay = 1.35f; modeDepth = 1.4f;
                 break;
             default:
                 break;
@@ -427,6 +438,7 @@ public:
                 const float mod = modSamples * std::sin (6.2831853f * lfoPhase[i]);
                 v[i] = lines[i].readFrac (lineLen[i] + mod);
                 v[i] = dampers[i].process (v[i]);
+                if (std::fabs (v[i]) < 1e-20f) v[i] = 0.0f;
             }
 
             // -------- FDN write with Hadamard mixing
@@ -435,6 +447,9 @@ public:
                 injected[i] = v[i] * feedback[i] * dynamicDecayMul;
 
             hadamard8 (injected);
+
+            for (int i = 0; i < kNumLines; ++i)
+                if (std::fabs (injected[i]) < 1e-20f) injected[i] = 0.0f;
 
             // shimmer: pitch-shift the tail one octave up and feed it back
             const float tailMono = 0.125f * (injected[0] + injected[1] + injected[2] + injected[3]
@@ -455,6 +470,18 @@ public:
             // -------- tone
             wetL = highCutFilter[0].process (lowCutFilter[0].process (wetL)) * 1.5f;
             wetR = highCutFilter[1].process (lowCutFilter[1].process (wetR)) * 1.5f;
+
+            // -------- air shelf (boosts high frequencies for "air")
+            {
+                const float airAmt = clampf (p.air, 0.0f, 1.0f);
+                if (airAmt > 0.0001f)
+                {
+                    const float lpL = airLp[0].process (wetL);
+                    const float lpR = airLp[1].process (wetR);
+                    wetL = wetL + airAmt * 2.2f * (wetL - lpL);
+                    wetR = wetR + airAmt * 2.2f * (wetR - lpR);
+                }
+            }
 
             // -------- pulse
             float pulseGain = 1.0f;
@@ -532,6 +559,7 @@ private:
     EnvelopeFollower envFollower;
     HighPass lowCutFilter[2];
     OnePole highCutFilter[2];
+    OnePole airLp[2];
 
     float pulsePhase = 0.0f;
     float smoothedMix = 0.0f;
