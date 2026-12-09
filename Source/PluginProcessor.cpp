@@ -66,7 +66,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbXAudioProcessor::creat
         ParameterID { "shimmer", 1 }, "Shimmer", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        ParameterID { "pulse", 1 }, "Pulse", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
+        ParameterID { "pulse", 1 }, "Sidechain", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
+
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "air", 1 }, "Air", NormalisableRange<float> (0.0f, 1.0f), 0.35f));
 
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "pulsesync", 1 }, "Pulse Sync", true));
 
@@ -109,6 +112,7 @@ reverbx::Params ReverbXAudioProcessor::getParams() const
     p.ducking = apvts.getRawParameterValue ("ducking")->load();
     p.shimmer = apvts.getRawParameterValue ("shimmer")->load();
     p.pulse = apvts.getRawParameterValue ("pulse")->load();
+    p.air = apvts.getRawParameterValue ("air")->load();
     p.clean = apvts.getRawParameterValue ("clean")->load();
     p.damp = apvts.getRawParameterValue ("damp")->load();
     p.width = apvts.getRawParameterValue ("width")->load();

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(ReverbX VERSION 1.0.0 LANGUAGES C CXX)
+project(MUSARTReverb VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,14 +23,14 @@ else()
   set(REVERBX_FORMATS VST3)
 endif()
 
-juce_add_plugin(ReverbX
-  COMPANY_NAME "ReverbX"
-  BUNDLE_ID "com.reverbx.reverbx"
-  PLUGIN_MANUFACTURER_CODE Rvbx
-  PLUGIN_CODE RvbX
+juce_add_plugin(MUSARTReverb
+  COMPANY_NAME "MUSART"
+  BUNDLE_ID "com.musart.musartreverb"
+  PLUGIN_MANUFACTURER_CODE Msrt
+  PLUGIN_CODE Mrvb
   FORMATS ${REVERBX_FORMATS}
-  PRODUCT_NAME "ReverbX"
-  DESCRIPTION "Original algorithmic reverb with ducking, shimmer, pulse and tail control"
+  PRODUCT_NAME "MUSART REVERB"
+  DESCRIPTION "Deep cinematic algorithmic reverb with ducking, shimmer, sidechain and air"
   IS_SYNTH FALSE
   NEEDS_MIDI_INPUT FALSE
   NEEDS_MIDI_OUTPUT FALSE
@@ -39,14 +39,14 @@ juce_add_plugin(ReverbX
   COPY_PLUGIN_AFTER_BUILD FALSE
   AU_MAIN_TYPE "kAudioUnitType_Effect")
 
-target_sources(ReverbX
+target_sources(MUSARTReverb
   PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
 
-target_include_directories(ReverbX PRIVATE Source)
+target_include_directories(MUSARTReverb PRIVATE Source)
 
-target_compile_definitions(ReverbX
+target_compile_definitions(MUSARTReverb
   PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -54,7 +54,7 @@ target_compile_definitions(ReverbX
     JUCE_DISPLAY_SPLASH_SCREEN=0
     JUCE_REPORT_APP_USAGE=0)
 
-target_link_libraries(ReverbX
+target_link_libraries(MUSARTReverb
   PRIVATE
     juce::juce_audio_utils
   PUBLIC

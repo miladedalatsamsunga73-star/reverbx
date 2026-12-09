@@ -18,7 +18,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "ReverbX"; }
+    const juce::String getName() const override { return "MUSART REVERB"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -37,7 +37,7 @@ public:
 
     reverbx::Params getParams() const;
 
-    // Level of the wet tail, used by the editor wave display (0..1).
+    // Level of the tail and of the dry signal, used by the editor wave display.
     float getTailLevel() const { return tailLevel.load(); }
     float getDryLevel() const { return dryLevel.load(); }
 
