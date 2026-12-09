@@ -24,7 +24,7 @@ ReverbXAudioProcessor::ReverbXAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
-    for (int i = 0; i < 128; ++i) noteVel[(size_t) i].store (0);
+    for (int i = 0; i < 128; ++i) { noteVel[(size_t) i].store (0); noteOnEvent[(size_t) i].store (0); }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ReverbXAudioProcessor::createParameterLayout()
@@ -220,7 +220,10 @@ void ReverbXAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         {
             const int n = msg.getNoteNumber();
             if (n >= 0 && n < 128)
+            {
                 noteVel[(size_t) n].store (msg.getVelocity());
+                noteOnEvent[(size_t) n].store (msg.getVelocity());
+            }
         }
         else if (msg.isNoteOff())
         {

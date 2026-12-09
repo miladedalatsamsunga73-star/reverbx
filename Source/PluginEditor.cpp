@@ -344,12 +344,11 @@ void ParticleField::timerCallback()
     const float H = (float) getHeight();
     if (W < 10.0f || H < 10.0f) { repaint(); return; }
 
-    // Spawn from MIDI notes: a richer burst that floats upward like Logic reverb
+    // Spawn from MIDI note-on events (one-shot bursts, even for short taps)
     for (int i = 0; i < 128; ++i)
     {
-        const int v = processor.getNoteVel (i);
-        const bool on = v > 0;
-        if (on && !wasActive[(size_t) i])
+        const int v = processor.consumeNoteOn (i);
+        if (v > 0)
         {
             const float hue = (float) i / 128.0f;
             const int count = 10 + (v / 16);
@@ -385,7 +384,6 @@ void ParticleField::timerCallback()
                 particles.push_back (pt);
             }
         }
-        wasActive[(size_t) i] = on;
     }
 
     // Sustained notes keep emitting a gentle stream while held
@@ -1805,6 +1803,10 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
     addAndMakeVisible (wave);
     addAndMakeVisible (particles);
     particles.setAlwaysOnTop (true);
+    sidechainGroup.setText ("SIDECHAIN");
+    sidechainGroup.setColour (juce::GroupComponent::outlineColourId, ReverbXLookAndFeel::accent().withAlpha (0.4f));
+    sidechainGroup.setColour (juce::GroupComponent::textColourId, ReverbXLookAndFeel::dimText());
+    addAndMakeVisible (sidechainGroup);
     addAndMakeVisible (cubeMixer);
     addAndMakeVisible (eqDisplay);
     addAndMakeVisible (freqCut);
@@ -2817,9 +2819,7 @@ void ReverbXAudioProcessorEditor::resized()
     eqCaption.setBounds (eqPresetRow.removeFromLeft (90).withSizeKeepingCentre (90, 16));
     eqPresetBox.setBounds (eqPresetRow.removeFromLeft (190).withSizeKeepingCentre (190, 26));
     eqPresetRow.removeFromLeft (12);
-    pulseSyncButton.setBounds (eqPresetRow.removeFromLeft (70).withSizeKeepingCentre (70, 26));
-    eqPresetRow.removeFromLeft (6);
-    pulseDivBox.setBounds (eqPresetRow.removeFromLeft (90).withSizeKeepingCentre (90, 26));
+    // (sidechain sync/division moved into sidechain group)
 
     area.removeFromTop (6);
 
@@ -2834,15 +2834,32 @@ void ReverbXAudioProcessorEditor::resized()
 
     area.removeFromTop (6);
 
-    // sidechain control row
+    // sidechain group box (all sidechain-related controls together)
     {
-        auto scRow = area.removeFromTop (kCapsuleHeight);
-        const int cnt = 4;
+        const int boxH = 30 + 2 * (kCapsuleHeight + 6) + 6;
+        auto boxArea = area.removeFromTop (boxH);
+        sidechainGroup.setBounds (boxArea);
+        auto inner = boxArea.reduced (12, 26);
+
+        // row 1: pulse, pulse rate, attack, release
+        auto r1 = inner.removeFromTop (kCapsuleHeight);
+        inner.removeFromTop (6);
+        const int cnt1 = 4;
         const int gap = 6;
-        const int cell = (scRow.getWidth() - (cnt - 1) * gap) / cnt;
-        Capsule* arr[cnt] = { &scAttack, &scRelease, &scThreshold, &scRatio };
-        for (int i = 0; i < cnt; ++i)
-            arr[i]->slider.setBounds (scRow.getX() + i * (cell + gap), scRow.getY(), cell, kCapsuleHeight);
+        const int cell1 = (r1.getWidth() - (cnt1 - 1) * gap) / cnt1;
+        Capsule* arr1[cnt1] = { &pulse, &pulseRate, &scAttack, &scRelease };
+        for (int i = 0; i < cnt1; ++i)
+            arr1[i]->slider.setBounds (r1.getX() + i * (cell1 + gap), r1.getY(), cell1, kCapsuleHeight);
+
+        // row 2: threshold, ratio, sync toggle, division combo
+        auto r2 = inner.removeFromTop (kCapsuleHeight);
+        const int g2 = 6;
+        int x = r2.getX();
+        const int wCap = (r2.getWidth() - 70 - 90 - 3 * g2) / 2;
+        scThreshold.slider.setBounds (x, r2.getY(), wCap, kCapsuleHeight); x += wCap + g2;
+        scRatio.slider.setBounds (x, r2.getY(), wCap, kCapsuleHeight); x += wCap + g2;
+        pulseSyncButton.setBounds (x, r2.getY(), 70, kCapsuleHeight); x += 70 + g2;
+        pulseDivBox.setBounds (x, r2.getY(), 90, kCapsuleHeight);
     }
     area.removeFromTop (6);
 
@@ -2858,13 +2875,13 @@ void ReverbXAudioProcessorEditor::resized()
     }
     area.removeFromTop (6);
 
-    // last row: shimmer, sidechain, sc rate, clean, air, output
+    // last row: shimmer, clean, air, output
     auto lastRow = area.removeFromTop (kCapsuleHeight);
-    const int count = 6;
+    const int count = 4;
     const int gap = 6;
     const int cellWidth = (lastRow.getWidth() - (count - 1) * gap) / count;
 
-    Capsule* extras[count] = { &shimmer, &pulse, &pulseRate, &clean, &air, &output };
+    Capsule* extras[count] = { &shimmer, &clean, &air, &output };
     for (int i = 0; i < count; ++i)
     {
         extras[i]->slider.setBounds (lastRow.getX() + i * (cellWidth + gap), lastRow.getY(),

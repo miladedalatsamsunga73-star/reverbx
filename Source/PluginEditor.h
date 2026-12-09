@@ -235,6 +235,7 @@ private:
     std::unique_ptr<ToneCurve> lowCurve, highCurve;
 
     juce::Label titleLabel, presetCaption, eqCaption, scGRLabel;
+    juce::GroupComponent sidechainGroup { "SIDECHAIN", "SIDECHAIN" };
     LogoComponent logo;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReverbXAudioProcessorEditor)

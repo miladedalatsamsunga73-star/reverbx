@@ -40,8 +40,11 @@ public:
 
     // MIDI note tracking for particle visualization (thread-safe, audio->UI)
     std::array<std::atomic<int>, 128> noteVel;
+    // One-shot note-on events for particle bursts (consumed by UI)
+    std::array<std::atomic<int>, 128> noteOnEvent;
 
     int getNoteVel (int note) const { if (note < 0 || note > 127) return 0; return noteVel[(size_t) note].load(); }
+    int consumeNoteOn (int note) { if (note < 0 || note > 127) return 0; return noteOnEvent[(size_t) note].exchange (0); }
 
     reverbx::Params getParams() const;
 
