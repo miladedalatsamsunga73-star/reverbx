@@ -53,19 +53,25 @@ void ReverbXLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int 
     auto bounds = juce::Rectangle<int> (x, y, width, height).toFloat();
     const float radius = juce::jmin (bounds.getHeight() * 0.5f, 12.0f);
 
-    g.setColour (glass());
+    // inner shadow
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillRoundedRectangle (bounds, radius);
+    g.setColour (glass());
+    g.fillRoundedRectangle (bounds.reduced (1.0f), radius - 1.0f);
 
-    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
     g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
 
     auto fill = bounds.withWidth (juce::jmax (2.0f, sliderPos - bounds.getX()));
     if (fill.getWidth() > 1.0f)
     {
-        g.setGradientFill (juce::ColourGradient (accent().withAlpha (0.55f), bounds.getX(), bounds.getY(),
-                                                 accent().withAlpha (0.16f), bounds.getRight(), bounds.getY(),
+        g.setGradientFill (juce::ColourGradient (accent().withAlpha (0.85f), bounds.getX(), bounds.getY(),
+                                                 accentSoft().withAlpha (0.35f), bounds.getRight(), bounds.getY(),
                                                  false));
         g.fillRoundedRectangle (fill, radius);
+        // glow at the knob position
+        g.setColour (accentSoft().withAlpha (0.6f));
+        g.fillEllipse (sliderPos - 4.0f, bounds.getCentreY() - 4.0f, 8.0f, 8.0f);
     }
 
     auto textArea = bounds.reduced (16.0f, 0.0f);
@@ -74,6 +80,8 @@ void ReverbXLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int 
     g.drawText (slider.getName().toUpperCase(), textArea.toNearestInt(),
                 juce::Justification::centredLeft, false);
 
+    g.setColour (text());
+    g.setFont (juce::Font (juce::FontOptions (13.5f, juce::Font::bold)));
     g.drawText (slider.getTextFromValue (slider.getValue()), textArea.toNearestInt(),
                 juce::Justification::centredRight, false);
 }
@@ -84,6 +92,7 @@ void ReverbXLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
     auto area = juce::Rectangle<int> (x, y, width, height).toFloat();
     const float diameter = juce::jmin (area.getWidth(), area.getHeight());
     area = area.withSizeKeepingCentre (diameter, diameter);
+    const float radius = diameter * 0.5f;
 
     juce::Path circle;
     circle.addEllipse (area);
@@ -122,10 +131,15 @@ void ReverbXLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& 
 
     if (on)
     {
-        g.setGradientFill (juce::ColourGradient (accent().withAlpha (0.85f), bounds.getX(), bounds.getY(),
-                                                 accent().darker (0.35f).withAlpha (0.9f), bounds.getRight(),
+        // outer glow
+        g.setColour (accent().withAlpha (0.25f));
+        g.fillRoundedRectangle (bounds.expanded (3.0f), radius + 3.0f);
+        g.setGradientFill (juce::ColourGradient (accent().withAlpha (0.9f), bounds.getX(), bounds.getY(),
+                                                 accentSoft().withAlpha (0.6f), bounds.getRight(),
                                                  bounds.getBottom(), false));
         g.fillRoundedRectangle (bounds, radius);
+        g.setColour (accentSoft().withAlpha (0.9f));
+        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
     }
     else
     {
@@ -167,8 +181,17 @@ void WaveDisplay::timerCallback()
 void WaveDisplay::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff0a0f19));
+    g.setColour (ReverbXLookAndFeel::background().brighter (0.04f));
     g.fillRoundedRectangle (bounds, 14.0f);
+
+    // soft radial glow behind the tail
+    {
+        juce::ColourGradient glow (ReverbXLookAndFeel::accent().withAlpha (0.18f), bounds.getCentreX(),
+                                  bounds.getCentreY(), juce::Colours::transparentBlack, bounds.getX(),
+                                  bounds.getY(), true);
+        g.setGradientFill (glow);
+        g.fillRoundedRectangle (bounds, 14.0f);
+    }
     g.setColour (juce::Colours::white.withAlpha (0.06f));
     g.drawRoundedRectangle (bounds.reduced (0.5f), 14.0f, 1.0f);
 
@@ -231,8 +254,12 @@ void ToneCurve::paint (juce::Graphics& g)
     for (int i = 0; i <= steps; ++i)
     {
         const float t = (float) i / (float) steps;
-        const float gain = lowCut ? 1.0f / (1.0f + std::pow (0.09f / juce::jmax (0.001f, t), 3.0f))
-                                  : 1.0f / (1.0f + std::pow (t / 0.92f, 6.0f));
+        float gain = 0.0f;
+
+        if (lowCut)
+            gain = 1.0f / (1.0f + std::pow (0.09f / juce::jmax (0.001f, t), 3.0f));
+        else
+            gain = 1.0f / (1.0f + std::pow (t / 0.92f, 6.0f));
 
         const float px = plot.getX() + t * plot.getWidth();
         const float py = plot.getBottom() - gain * plot.getHeight();
@@ -274,6 +301,7 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
     addAndMakeVisible (presetBox);
 
     bypassButton.setClickingTogglesState (true);
+    bypassButton.setRadioGroupId (0);
     addAndMakeVisible (bypassButton);
     bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         apvts, "bypass", bypassButton);
@@ -339,7 +367,9 @@ void ReverbXAudioProcessorEditor::addCapsule (Capsule& c, const juce::String& id
 
     if (id == "predelay" || id == "output")
         c.slider.setNumDecimalPlacesToDisplay (1);
-    else
+    else if (id == "decay")
+        c.slider.setNumDecimalPlacesToDisplay (2);
+    else if (id != "modrate" && id != "pulserate")
         c.slider.setNumDecimalPlacesToDisplay (2);
 
     addAndMakeVisible (c.slider);
@@ -506,10 +536,10 @@ void ReverbXAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillAll (ReverbXLookAndFeel::background());
 
     auto panel = getLocalBounds().toFloat().reduced (10.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff0d1320), panel.getTopLeft(),
-                                             juce::Colour (0xff070a11), panel.getBottomRight(), false));
+    g.setGradientFill (juce::ColourGradient (ReverbXLookAndFeel::panel().brighter (0.06f), panel.getTopLeft(),
+                                             ReverbXLookAndFeel::background(), panel.getBottomRight(), false));
     g.fillRoundedRectangle (panel, 16.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.setColour (ReverbXLookAndFeel::accent().withAlpha (0.12f));
     g.drawRoundedRectangle (panel.reduced (0.5f), 16.0f, 1.0f);
 
     g.setColour (juce::Colours::white.withAlpha (0.06f));
@@ -525,6 +555,7 @@ void ReverbXAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (26, 14);
 
+    // header
     auto header = area.removeFromTop (40);
     presetCaption.setBounds (header.removeFromLeft (58).withSizeKeepingCentre (58, 16));
     presetBox.setBounds (header.removeFromLeft (180).withSizeKeepingCentre (180, 26));
@@ -533,9 +564,11 @@ void ReverbXAudioProcessorEditor::resized()
 
     area.removeFromTop (8);
 
+    // wave display
     wave.setBounds (area.removeFromTop (160));
     area.removeFromTop (16);
 
+    // mode pills
     auto pillRow = area.removeFromTop (32);
     const int pillWidth = 112;
     const int pillGap = 6;
@@ -547,6 +580,7 @@ void ReverbXAudioProcessorEditor::resized()
 
     area.removeFromTop (22);
 
+    // middle band: left column, centre mix knob, right column
     auto middle = area.removeFromTop (200);
     auto leftCol = middle.removeFromLeft (290);
     auto rightCol = middle.removeFromRight (290);
@@ -571,6 +605,7 @@ void ReverbXAudioProcessorEditor::resized()
 
     area.removeFromTop (10);
 
+    // bottom row: low cut curve, ducking, high cut curve
     auto bottom = area.removeFromTop (86);
     if (lowCurve != nullptr)
         lowCurve->setBounds (bottom.removeFromLeft (260));
@@ -582,6 +617,7 @@ void ReverbXAudioProcessorEditor::resized()
 
     area.removeFromTop (12);
 
+    // last row: shimmer, pulse, pulse rate, clean, output
     auto lastRow = area.removeFromTop (kCapsuleHeight);
     const int count = 5;
     const int gap = 10;

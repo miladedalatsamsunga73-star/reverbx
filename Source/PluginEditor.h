@@ -25,13 +25,13 @@ public:
 
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
 
-    static juce::Colour background() { return juce::Colour (0xff080b12); }
-    static juce::Colour panel() { return juce::Colour (0xff0e1420); }
-    static juce::Colour glass() { return juce::Colour (0xff141c2b); }
-    static juce::Colour accent() { return juce::Colour (0xff3fa9ff); }
-    static juce::Colour accentSoft() { return juce::Colour (0xff6fd6ff); }
-    static juce::Colour text() { return juce::Colour (0xffe8f1fb); }
-    static juce::Colour dimText() { return juce::Colour (0xff8fa3bd); }
+    static juce::Colour background() { return juce::Colour (0xff05070d); }
+    static juce::Colour panel() { return juce::Colour (0xff0a0f1a); }
+    static juce::Colour glass() { return juce::Colour (0xff111827); }
+    static juce::Colour accent() { return juce::Colour (0xff22d3ee); }
+    static juce::Colour accentSoft() { return juce::Colour (0xffa78bfa); }
+    static juce::Colour text() { return juce::Colour (0xfff1f5f9); }
+    static juce::Colour dimText() { return juce::Colour (0xff94a3b8); }
 };
 
 // Layered tail display, fed by the processor level.
