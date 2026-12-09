@@ -99,7 +99,7 @@ private:
     int currentMode = -1;
 
     Capsule preDelay, decay, size, diffusion, modRate, modDepth, mix;
-    Capsule ducking, shimmer, pulse, pulseRate, clean, output;
+    Capsule ducking, shimmer, pulse, pulseRate, clean, air, output;
 
     std::unique_ptr<ToneCurve> lowCurve, highCurve;
 

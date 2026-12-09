@@ -93,11 +93,41 @@ void ReverbXLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
     const float diameter = juce::jmin (area.getWidth(), area.getHeight());
     area = area.withSizeKeepingCentre (diameter, diameter);
     const float radius = diameter * 0.5f;
+    const float cx = area.getCentreX();
+    const float cy = area.getCentreY();
+
+    const float t = (float) juce::Time::getMillisecondCounter() * 0.001f;
+
+    // animated outer glow rings
+    for (int r = 0; r < 3; ++r)
+    {
+        const float rr = radius + 6.0f + (float) r * 9.0f + 4.0f * std::sin (t * 1.7f + (float) r);
+        g.setColour (accent().withAlpha (0.08f - (float) r * 0.02f));
+        g.drawEllipse (cx - rr, cy - rr, rr * 2.0f, rr * 2.0f, 1.2f);
+    }
+
+    // rotating arc segments
+    {
+        juce::Path arc;
+        const float start = t * 1.2f;
+        for (int i = 0; i < 6; ++i)
+        {
+            const float a0 = start + (float) i * 1.047f;
+            const float a1 = a0 + 0.6f;
+            arc.addArc (cx - (radius + 2.0f), cy - (radius + 2.0f),
+                        (radius + 2.0f) * 2.0f, (radius + 2.0f) * 2.0f,
+                        a0, a1, true);
+        }
+        g.setColour (accentSoft().withAlpha (0.55f));
+        g.strokePath (arc, juce::PathStrokeType (2.0f));
+    }
 
     juce::Path circle;
     circle.addEllipse (area);
 
-    g.setColour (panel());
+    // background with radial gradient
+    g.setGradientFill (juce::ColourGradient (panel().brighter (0.12f), cx, cy - radius,
+                                             panel().darker (0.6f), cx, cy + radius, false));
     g.fillPath (circle);
 
     {
@@ -107,17 +137,32 @@ void ReverbXLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
         const float level = juce::jlimit (0.0f, 1.0f, sliderPosProportional);
         const float top = area.getBottom() - diameter * level;
 
-        g.setGradientFill (juce::ColourGradient (accent().brighter (0.15f), area.getCentreX(), top,
+        g.setGradientFill (juce::ColourGradient (accent().brighter (0.25f), area.getCentreX(), top,
                                                  accent().darker (0.55f), area.getCentreX(), area.getBottom(),
                                                  false));
         g.fillRect (juce::Rectangle<float> (area.getX(), top, area.getWidth(), area.getBottom() - top));
+
+        // animated particles inside
+        for (int i = 0; i < 12; ++i)
+        {
+            const float a = t * 0.9f + (float) i * 0.524f;
+            const float rr2 = radius * 0.6f * (0.3f + 0.7f * (0.5f + 0.5f * std::sin (t + (float) i)));
+            const float px = cx + rr2 * std::cos (a);
+            const float py = cy + rr2 * std::sin (a);
+            g.setColour (accentSoft().withAlpha (0.5f));
+            g.fillEllipse (px - 2.0f, py - 2.0f, 4.0f, 4.0f);
+        }
     }
 
-    g.setColour (juce::Colours::white.withAlpha (0.10f));
+    g.setColour (juce::Colours::white.withAlpha (0.12f));
     g.drawEllipse (area.reduced (0.5f), 1.5f);
 
+    // value text with glow
+    g.setColour (accent().withAlpha (0.35f));
+    g.setFont (juce::Font (juce::FontOptions (diameter * 0.20f, juce::Font::bold)));
+    g.drawText (juce::String (juce::roundToInt (sliderPosProportional * 100.0f)) + "%",
+                area.toNearestInt().translated (0, 1), juce::Justification::centred, false);
     g.setColour (text());
-    g.setFont (juce::Font (juce::FontOptions (diameter * 0.19f, juce::Font::bold)));
     g.drawText (juce::String (juce::roundToInt (sliderPosProportional * 100.0f)) + "%",
                 area.toNearestInt(), juce::Justification::centred, false);
 }
@@ -282,7 +327,7 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
     setLookAndFeel (&lnf);
     setSize (kWidth, kHeight);
 
-    titleLabel.setText ("REVERBX", juce::dontSendNotification);
+    titleLabel.setText ("MUSART REVERB", juce::dontSendNotification);
     titleLabel.setJustificationType (juce::Justification::centred);
     titleLabel.setColour (juce::Label::textColourId, ReverbXLookAndFeel::text());
     titleLabel.setFont (juce::Font (juce::FontOptions (26.0f, juce::Font::bold)));
@@ -295,7 +340,9 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
     addAndMakeVisible (presetCaption);
 
     presetBox.addItemList ({ "Init", "Cinematic Hall", "Deep Space", "Dark Plate",
-                             "Vocal Room", "Shimmer Cloud", "Cathedral 20s" }, 1);
+                             "Vocal Room", "Shimmer Cloud", "Cathedral 20s",
+                             "Epic Trailer", "Dark Ambient", "Vocal Plate",
+                             "Drum Room", "Airy Hall", "Frozen Cave" }, 1);
     presetBox.setSelectedId (1, juce::dontSendNotification);
     presetBox.onChange = [this] { applyPreset (presetBox.getSelectedId() - 1); };
     addAndMakeVisible (presetBox);
@@ -337,9 +384,10 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
 
     addCapsule (ducking, "ducking", "DUCKING");
     addCapsule (shimmer, "shimmer", "SHIMMER");
-    addCapsule (pulse, "pulse", "PULSE");
-    addCapsule (pulseRate, "pulserate", "PULSE RATE");
+    addCapsule (pulse, "pulse", "SIDECHAIN");
+    addCapsule (pulseRate, "pulserate", "SC RATE");
     addCapsule (clean, "clean", "CLEAN");
+    addCapsule (air, "air", "AIR");
     addCapsule (output, "output", "OUTPUT");
 
     if (auto* lowParam = apvts.getParameter ("lowcut"))
@@ -385,122 +433,104 @@ void ReverbXAudioProcessorEditor::setPlainValue (const juce::String& id, float v
 
 void ReverbXAudioProcessorEditor::applyPreset (int index)
 {
+    auto set = [this] (const juce::String& id, float v) { setPlainValue (id, v); };
+
     switch (index)
     {
         case 0:   // Init
-            setPlainValue ("mode", 3.0f);
-            setPlainValue ("predelay", 28.0f);
-            setPlainValue ("decay", 9.0f);
-            setPlainValue ("size", 0.7f);
-            setPlainValue ("diffusion", 0.7f);
-            setPlainValue ("modrate", 0.8f);
-            setPlainValue ("moddepth", 0.32f);
-            setPlainValue ("mix", 0.5f);
-            setPlainValue ("lowcut", 80.0f);
-            setPlainValue ("highcut", 9000.0f);
-            setPlainValue ("ducking", 0.0f);
-            setPlainValue ("shimmer", 0.0f);
-            setPlainValue ("damp", 0.35f);
-            setPlainValue ("width", 1.0f);
-            setPlainValue ("output", 0.0f);
+            set ("mode", 3.0f); set ("predelay", 28.0f); set ("decay", 9.0f); set ("size", 0.7f);
+            set ("diffusion", 0.7f); set ("modrate", 0.8f); set ("moddepth", 0.32f); set ("mix", 0.5f);
+            set ("lowcut", 80.0f); set ("highcut", 9000.0f); set ("ducking", 0.0f); set ("shimmer", 0.0f);
+            set ("pulse", 0.0f); set ("clean", 0.0f); set ("damp", 0.35f); set ("width", 1.0f);
+            set ("output", 0.0f); set ("air", 0.35f);
             break;
 
         case 1:   // Cinematic Hall
-            setPlainValue ("mode", 3.0f);
-            setPlainValue ("predelay", 48.0f);
-            setPlainValue ("decay", 18.0f);
-            setPlainValue ("size", 0.88f);
-            setPlainValue ("diffusion", 0.86f);
-            setPlainValue ("modrate", 0.42f);
-            setPlainValue ("moddepth", 0.5f);
-            setPlainValue ("mix", 0.55f);
-            setPlainValue ("lowcut", 55.0f);
-            setPlainValue ("highcut", 7200.0f);
-            setPlainValue ("ducking", 0.25f);
-            setPlainValue ("shimmer", 0.0f);
-            setPlainValue ("damp", 0.28f);
-            setPlainValue ("width", 1.45f);
+            set ("mode", 3.0f); set ("predelay", 48.0f); set ("decay", 18.0f); set ("size", 0.88f);
+            set ("diffusion", 0.86f); set ("modrate", 0.42f); set ("moddepth", 0.5f); set ("mix", 0.55f);
+            set ("lowcut", 55.0f); set ("highcut", 7200.0f); set ("ducking", 0.25f); set ("shimmer", 0.0f);
+            set ("pulse", 0.0f); set ("clean", 0.1f); set ("damp", 0.28f); set ("width", 1.45f);
+            set ("air", 0.4f);
             break;
 
         case 2:   // Deep Space
-            setPlainValue ("mode", 3.0f);
-            setPlainValue ("predelay", 85.0f);
-            setPlainValue ("decay", 38.0f);
-            setPlainValue ("size", 1.0f);
-            setPlainValue ("diffusion", 0.95f);
-            setPlainValue ("modrate", 0.22f);
-            setPlainValue ("moddepth", 0.62f);
-            setPlainValue ("mix", 0.62f);
-            setPlainValue ("lowcut", 42.0f);
-            setPlainValue ("highcut", 5600.0f);
-            setPlainValue ("ducking", 0.15f);
-            setPlainValue ("shimmer", 0.18f);
-            setPlainValue ("damp", 0.2f);
-            setPlainValue ("width", 1.7f);
+            set ("mode", 3.0f); set ("predelay", 85.0f); set ("decay", 38.0f); set ("size", 1.0f);
+            set ("diffusion", 0.95f); set ("modrate", 0.22f); set ("moddepth", 0.62f); set ("mix", 0.62f);
+            set ("lowcut", 42.0f); set ("highcut", 5600.0f); set ("ducking", 0.15f); set ("shimmer", 0.18f);
+            set ("pulse", 0.0f); set ("clean", 0.0f); set ("damp", 0.2f); set ("width", 1.7f);
+            set ("air", 0.25f);
             break;
 
         case 3:   // Dark Plate
-            setPlainValue ("mode", 2.0f);
-            setPlainValue ("predelay", 14.0f);
-            setPlainValue ("decay", 6.5f);
-            setPlainValue ("size", 0.72f);
-            setPlainValue ("diffusion", 0.92f);
-            setPlainValue ("modrate", 1.1f);
-            setPlainValue ("moddepth", 0.3f);
-            setPlainValue ("mix", 0.45f);
-            setPlainValue ("lowcut", 160.0f);
-            setPlainValue ("highcut", 4600.0f);
-            setPlainValue ("damp", 0.72f);
-            setPlainValue ("width", 1.1f);
+            set ("mode", 2.0f); set ("predelay", 14.0f); set ("decay", 6.5f); set ("size", 0.72f);
+            set ("diffusion", 0.92f); set ("modrate", 1.1f); set ("moddepth", 0.3f); set ("mix", 0.45f);
+            set ("lowcut", 160.0f); set ("highcut", 4600.0f); set ("damp", 0.72f); set ("width", 1.1f);
+            set ("air", 0.2f);
             break;
 
         case 4:   // Vocal Room
-            setPlainValue ("mode", 0.0f);
-            setPlainValue ("predelay", 18.0f);
-            setPlainValue ("decay", 1.4f);
-            setPlainValue ("size", 0.45f);
-            setPlainValue ("diffusion", 0.6f);
-            setPlainValue ("modrate", 1.4f);
-            setPlainValue ("moddepth", 0.25f);
-            setPlainValue ("mix", 0.3f);
-            setPlainValue ("lowcut", 180.0f);
-            setPlainValue ("highcut", 9500.0f);
-            setPlainValue ("ducking", 0.65f);
-            setPlainValue ("clean", 0.4f);
-            setPlainValue ("damp", 0.4f);
-            setPlainValue ("width", 1.0f);
+            set ("mode", 0.0f); set ("predelay", 18.0f); set ("decay", 1.4f); set ("size", 0.45f);
+            set ("diffusion", 0.6f); set ("modrate", 1.4f); set ("moddepth", 0.25f); set ("mix", 0.3f);
+            set ("lowcut", 180.0f); set ("highcut", 9500.0f); set ("ducking", 0.65f); set ("clean", 0.4f);
+            set ("damp", 0.4f); set ("width", 1.0f); set ("air", 0.5f);
             break;
 
         case 5:   // Shimmer Cloud
-            setPlainValue ("mode", 4.0f);
-            setPlainValue ("predelay", 36.0f);
-            setPlainValue ("decay", 26.0f);
-            setPlainValue ("size", 0.95f);
-            setPlainValue ("diffusion", 0.9f);
-            setPlainValue ("modrate", 0.3f);
-            setPlainValue ("moddepth", 0.55f);
-            setPlainValue ("mix", 0.6f);
-            setPlainValue ("lowcut", 120.0f);
-            setPlainValue ("highcut", 8000.0f);
-            setPlainValue ("shimmer", 0.55f);
-            setPlainValue ("damp", 0.3f);
-            setPlainValue ("width", 1.6f);
+            set ("mode", 4.0f); set ("predelay", 36.0f); set ("decay", 26.0f); set ("size", 0.95f);
+            set ("diffusion", 0.9f); set ("modrate", 0.3f); set ("moddepth", 0.55f); set ("mix", 0.6f);
+            set ("lowcut", 120.0f); set ("highcut", 8000.0f); set ("shimmer", 0.55f);
+            set ("damp", 0.3f); set ("width", 1.6f); set ("air", 0.45f);
             break;
 
         case 6:   // Cathedral 20s
-            setPlainValue ("mode", 3.0f);
-            setPlainValue ("predelay", 65.0f);
-            setPlainValue ("decay", 21.0f);
-            setPlainValue ("size", 1.0f);
-            setPlainValue ("diffusion", 0.9f);
-            setPlainValue ("modrate", 0.35f);
-            setPlainValue ("moddepth", 0.45f);
-            setPlainValue ("mix", 0.52f);
-            setPlainValue ("lowcut", 50.0f);
-            setPlainValue ("highcut", 8200.0f);
-            setPlainValue ("ducking", 0.2f);
-            setPlainValue ("damp", 0.18f);
-            setPlainValue ("width", 1.5f);
+            set ("mode", 3.0f); set ("predelay", 65.0f); set ("decay", 21.0f); set ("size", 1.0f);
+            set ("diffusion", 0.9f); set ("modrate", 0.35f); set ("moddepth", 0.45f); set ("mix", 0.52f);
+            set ("lowcut", 50.0f); set ("highcut", 8200.0f); set ("ducking", 0.2f);
+            set ("damp", 0.18f); set ("width", 1.5f); set ("air", 0.35f);
+            break;
+
+        case 7:   // Epic Trailer
+            set ("mode", 3.0f); set ("predelay", 95.0f); set ("decay", 42.0f); set ("size", 1.0f);
+            set ("diffusion", 0.98f); set ("modrate", 0.18f); set ("moddepth", 0.7f); set ("mix", 0.68f);
+            set ("lowcut", 38.0f); set ("highcut", 6200.0f); set ("ducking", 0.1f); set ("shimmer", 0.22f);
+            set ("pulse", 0.0f); set ("clean", 0.0f); set ("damp", 0.15f); set ("width", 1.85f);
+            set ("air", 0.3f);
+            break;
+
+        case 8:   // Dark Ambient
+            set ("mode", 3.0f); set ("predelay", 120.0f); set ("decay", 55.0f); set ("size", 1.0f);
+            set ("diffusion", 1.0f); set ("modrate", 0.12f); set ("moddepth", 0.8f); set ("mix", 0.75f);
+            set ("lowcut", 30.0f); set ("highcut", 4800.0f); set ("ducking", 0.05f); set ("shimmer", 0.35f);
+            set ("pulse", 0.0f); set ("clean", 0.0f); set ("damp", 0.12f); set ("width", 2.0f);
+            set ("air", 0.2f);
+            break;
+
+        case 9:   // Vocal Plate
+            set ("mode", 1.0f); set ("predelay", 22.0f); set ("decay", 3.5f); set ("size", 0.6f);
+            set ("diffusion", 0.85f); set ("modrate", 1.6f); set ("moddepth", 0.2f); set ("mix", 0.35f);
+            set ("lowcut", 200.0f); set ("highcut", 10000.0f); set ("ducking", 0.7f); set ("clean", 0.5f);
+            set ("damp", 0.5f); set ("width", 1.0f); set ("air", 0.6f);
+            break;
+
+        case 10:  // Drum Room
+            set ("mode", 0.0f); set ("predelay", 8.0f); set ("decay", 0.9f); set ("size", 0.35f);
+            set ("diffusion", 0.5f); set ("modrate", 2.0f); set ("moddepth", 0.15f); set ("mix", 0.25f);
+            set ("lowcut", 120.0f); set ("highcut", 12000.0f); set ("ducking", 0.8f); set ("clean", 0.6f);
+            set ("damp", 0.45f); set ("width", 1.0f); set ("air", 0.55f);
+            break;
+
+        case 11:  // Airy Hall
+            set ("mode", 3.0f); set ("predelay", 55.0f); set ("decay", 14.0f); set ("size", 0.85f);
+            set ("diffusion", 0.88f); set ("modrate", 0.5f); set ("moddepth", 0.4f); set ("mix", 0.5f);
+            set ("lowcut", 60.0f); set ("highcut", 14000.0f); set ("ducking", 0.2f); set ("shimmer", 0.1f);
+            set ("damp", 0.22f); set ("width", 1.5f); set ("air", 0.85f);
+            break;
+
+        case 12:  // Frozen Cave
+            set ("mode", 3.0f); set ("predelay", 140.0f); set ("decay", 48.0f); set ("size", 1.0f);
+            set ("diffusion", 0.95f); set ("modrate", 0.08f); set ("moddepth", 0.9f); set ("mix", 0.7f);
+            set ("lowcut", 40.0f); set ("highcut", 3800.0f); set ("shimmer", 0.45f);
+            set ("damp", 0.1f); set ("width", 1.9f); set ("air", 0.1f);
             break;
 
         default:
@@ -508,6 +538,7 @@ void ReverbXAudioProcessorEditor::applyPreset (int index)
     }
 
     updateModeButtons();
+    repaint();
 }
 
 void ReverbXAudioProcessorEditor::updateModeButtons()
@@ -529,6 +560,8 @@ void ReverbXAudioProcessorEditor::timerCallback()
     updateModeButtons();
     if (lowCurve != nullptr) lowCurve->repaint();
     if (highCurve != nullptr) highCurve->repaint();
+    mix.slider.repaint();
+    wave.repaint();
 }
 
 void ReverbXAudioProcessorEditor::paint (juce::Graphics& g)
@@ -547,7 +580,7 @@ void ReverbXAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (ReverbXLookAndFeel::dimText());
     g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-    g.drawText ("DEEP CINEMATIC REVERB", juce::Rectangle<int> (0, 40, getWidth(), 14),
+    g.drawText ("DEEP CINEMATIC REVERB  \u2022  MUSART", juce::Rectangle<int> (0, 40, getWidth(), 14),
                 juce::Justification::centred, false);
 }
 
@@ -617,13 +650,13 @@ void ReverbXAudioProcessorEditor::resized()
 
     area.removeFromTop (12);
 
-    // last row: shimmer, pulse, pulse rate, clean, output
+    // last row: shimmer, sidechain, sc rate, clean, air, output
     auto lastRow = area.removeFromTop (kCapsuleHeight);
-    const int count = 5;
-    const int gap = 10;
+    const int count = 6;
+    const int gap = 8;
     const int cellWidth = (lastRow.getWidth() - (count - 1) * gap) / count;
 
-    Capsule* extras[count] = { &shimmer, &pulse, &pulseRate, &clean, &output };
+    Capsule* extras[count] = { &shimmer, &pulse, &pulseRate, &clean, &air, &output };
     for (int i = 0; i < count; ++i)
     {
         extras[i]->slider.setBounds (lastRow.getX() + i * (cellWidth + gap), lastRow.getY(),
