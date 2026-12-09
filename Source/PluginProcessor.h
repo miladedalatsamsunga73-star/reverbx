@@ -2,7 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include "../reverbx/ReverbXCore.h"
+#include "reverbx/ReverbXCore.h"
 
 class ReverbXAudioProcessor : public juce::AudioProcessor
 {
@@ -37,7 +37,7 @@ public:
 
     reverbx::Params getParams() const;
 
-    // Level of the tail and of the dry signal, used by the editor wave display.
+    // Level of the wet tail, used by the editor wave display (0..1).
     float getTailLevel() const { return tailLevel.load(); }
     float getDryLevel() const { return dryLevel.load(); }
 
