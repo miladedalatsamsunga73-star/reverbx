@@ -108,6 +108,85 @@ private:
     OnePole lp;
 };
 
+// ---------------------------------------------------------------- biquad (RBJ)
+class Biquad
+{
+public:
+    void reset() { z1 = z2 = 0.0f; }
+
+    void setLowShelf (float freq, float gainDb, double sampleRate)
+    {
+        const float A = std::pow (10.0f, gainDb / 40.0f);
+        const float w0 = 2.0f * 3.14159265f * clampf (freq, 20.0f, (float) sampleRate * 0.45f) / (float) sampleRate;
+        const float cosw = std::cos (w0);
+        const float sinw = std::sin (w0);
+        const float alpha = sinw / 2.0f * std::sqrt ((A + 1.0f / A) * (1.0f / 0.7071f - 1.0f) + 2.0f);
+        const float sqrtA = std::sqrt (A);
+        const float b0 = A * ((A + 1.0f) - (A - 1.0f) * cosw + 2.0f * sqrtA * alpha);
+        const float b1 = 2.0f * A * ((A - 1.0f) - (A + 1.0f) * cosw);
+        const float b2 = A * ((A + 1.0f) - (A - 1.0f) * cosw - 2.0f * sqrtA * alpha);
+        const float a0 = (A + 1.0f) + (A - 1.0f) * cosw + 2.0f * sqrtA * alpha;
+        const float a1 = -2.0f * ((A - 1.0f) + (A + 1.0f) * cosw);
+        const float a2 = (A + 1.0f) + (A - 1.0f) * cosw - 2.0f * sqrtA * alpha;
+        norm (b0, b1, b2, a0, a1, a2);
+    }
+
+    void setHighShelf (float freq, float gainDb, double sampleRate)
+    {
+        const float A = std::pow (10.0f, gainDb / 40.0f);
+        const float w0 = 2.0f * 3.14159265f * clampf (freq, 20.0f, (float) sampleRate * 0.45f) / (float) sampleRate;
+        const float cosw = std::cos (w0);
+        const float sinw = std::sin (w0);
+        const float alpha = sinw / 2.0f * std::sqrt ((A + 1.0f / A) * (1.0f / 0.7071f - 1.0f) + 2.0f);
+        const float sqrtA = std::sqrt (A);
+        const float b0 = A * ((A + 1.0f) + (A - 1.0f) * cosw + 2.0f * sqrtA * alpha);
+        const float b1 = -2.0f * A * ((A - 1.0f) + (A + 1.0f) * cosw);
+        const float b2 = A * ((A + 1.0f) + (A - 1.0f) * cosw - 2.0f * sqrtA * alpha);
+        const float a0 = (A + 1.0f) - (A - 1.0f) * cosw + 2.0f * sqrtA * alpha;
+        const float a1 = 2.0f * ((A - 1.0f) - (A + 1.0f) * cosw);
+        const float a2 = (A + 1.0f) - (A - 1.0f) * cosw - 2.0f * sqrtA * alpha;
+        norm (b0, b1, b2, a0, a1, a2);
+    }
+
+    void setPeak (float freq, float gainDb, float Q, double sampleRate)
+    {
+        const float A = std::pow (10.0f, gainDb / 40.0f);
+        const float w0 = 2.0f * 3.14159265f * clampf (freq, 20.0f, (float) sampleRate * 0.45f) / (float) sampleRate;
+        const float cosw = std::cos (w0);
+        const float sinw = std::sin (w0);
+        const float alpha = sinw / (2.0f * clampf (Q, 0.3f, 10.0f));
+        const float b0 = 1.0f + alpha * A;
+        const float b1 = -2.0f * cosw;
+        const float b2 = 1.0f - alpha * A;
+        const float a0 = 1.0f + alpha / A;
+        const float a1 = -2.0f * cosw;
+        const float a2 = 1.0f - alpha / A;
+        norm (b0, b1, b2, a0, a1, a2);
+    }
+
+    void setBypass() { b0 = 1.0f; b1 = b2 = a1 = a2 = 0.0f; z1 = z2 = 0.0f; }
+
+    inline float process (float x)
+    {
+        const float y = (b0 * x + z1);
+        z1 = b1 * x + z2 - a1 * y;
+        z2 = b2 * x - a2 * y;
+        if (std::fabs (y) < 1e-20f) return 0.0f;
+        return y;
+    }
+
+private:
+    void norm (float nb0, float nb1, float nb2, float na0, float na1, float na2)
+    {
+        b0 = nb0 / na0; b1 = nb1 / na0; b2 = nb2 / na0;
+        a1 = na1 / na0; a2 = na2 / na0;
+    }
+
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
+    float a1 = 0.0f, a2 = 0.0f;
+    float z1 = 0.0f, z2 = 0.0f;
+};
+
 // ---------------------------------------------------------------- allpass
 class Allpass
 {
@@ -244,6 +323,17 @@ struct Params
     float pulse = 0.0f;        // 0..1 (sidechain pump)
     float pulseHz = 1.0f;
     float air = 0.35f;         // 0..1 high-frequency air shelf
+    // wet EQ (FabFilter-style)
+    float eqLowFreq = 200.0f;  // Hz
+    float eqLowGain = 0.0f;    // dB
+    float eqMid1Freq = 800.0f;
+    float eqMid1Gain = 0.0f;
+    float eqMid1Q = 1.0f;
+    float eqMid2Freq = 3000.0f;
+    float eqMid2Gain = 0.0f;
+    float eqMid2Q = 1.0f;
+    float eqHighFreq = 8000.0f;
+    float eqHighGain = 0.0f;
     float ducking = 0.0f;      // 0..1
     float clean = 0.0f;        // 0..1 tail control
     float mix = 0.5f;          // 0..1
@@ -284,6 +374,7 @@ public:
         airLp[1].setCutoff (5200.0f, sampleRate);
         airLp[0].reset();
         airLp[1].reset();
+        for (int c = 0; c < 2; ++c) { eqLow[c].reset(); eqMid1[c].reset(); eqMid2[c].reset(); eqHigh[c].reset(); }
 
         smoothedMix = 0.0f;
         smoothedOut = 1.0f;
@@ -299,6 +390,7 @@ public:
             lowCutFilter[c].reset();
             highCutFilter[c].reset();
             airLp[c].reset();
+            eqLow[c].reset(); eqMid1[c].reset(); eqMid2[c].reset(); eqHigh[c].reset();
         }
 
         for (int i = 0; i < kNumLines; ++i)
@@ -359,6 +451,15 @@ public:
         {
             lowCutFilter[c].setCutoff (lowCut, fs);
             highCutFilter[c].setCutoff (highCut, fs);
+        }
+
+        // wet EQ coefficients
+        for (int c = 0; c < 2; ++c)
+        {
+            eqLow[c].setLowShelf (p.eqLowFreq, p.eqLowGain, fs);
+            eqMid1[c].setPeak (p.eqMid1Freq, p.eqMid1Gain, p.eqMid1Q, fs);
+            eqMid2[c].setPeak (p.eqMid2Freq, p.eqMid2Gain, p.eqMid2Q, fs);
+            eqHigh[c].setHighShelf (p.eqHighFreq, p.eqHighGain, fs);
         }
 
         // damping: how much high frequency the feedback path loses
@@ -478,10 +579,20 @@ public:
                 {
                     const float lpL = airLp[0].process (wetL);
                     const float lpR = airLp[1].process (wetR);
-                    wetL = wetL + airAmt * 2.2f * (wetL - lpL);
-                    wetR = wetR + airAmt * 2.2f * (wetR - lpR);
+                    wetL = wetL + airAmt * 3.4f * (wetL - lpL);
+                    wetR = wetR + airAmt * 3.4f * (wetR - lpR);
                 }
             }
+
+            // -------- wet EQ (FabFilter-style bands)
+            wetL = eqLow[0].process (wetL);
+            wetL = eqMid1[0].process (wetL);
+            wetL = eqMid2[0].process (wetL);
+            wetL = eqHigh[0].process (wetL);
+            wetR = eqLow[1].process (wetR);
+            wetR = eqMid1[1].process (wetR);
+            wetR = eqMid2[1].process (wetR);
+            wetR = eqHigh[1].process (wetR);
 
             // -------- pulse
             float pulseGain = 1.0f;
@@ -560,6 +671,7 @@ private:
     HighPass lowCutFilter[2];
     OnePole highCutFilter[2];
     OnePole airLp[2];
+    Biquad eqLow[2], eqMid1[2], eqMid2[2], eqHigh[2];
 
     float pulsePhase = 0.0f;
     float smoothedMix = 0.0f;

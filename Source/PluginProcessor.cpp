@@ -71,6 +71,28 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbXAudioProcessor::creat
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { "air", 1 }, "Air", NormalisableRange<float> (0.0f, 1.0f), 0.35f));
 
+    // Wet EQ bands
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqlfreq", 1 }, "EQ Low Freq", NormalisableRange<float> (20.0f, 1000.0f, 1.0f, 0.4f), 200.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqlgain", 1 }, "EQ Low Gain", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqm1freq", 1 }, "EQ Mid1 Freq", NormalisableRange<float> (100.0f, 8000.0f, 1.0f, 0.35f), 800.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqm1gain", 1 }, "EQ Mid1 Gain", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqm1q", 1 }, "EQ Mid1 Q", NormalisableRange<float> (0.3f, 10.0f, 0.01f, 0.4f), 1.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqm2freq", 1 }, "EQ Mid2 Freq", NormalisableRange<float> (100.0f, 16000.0f, 1.0f, 0.35f), 3000.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqm2gain", 1 }, "EQ Mid2 Gain", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqm2q", 1 }, "EQ Mid2 Q", NormalisableRange<float> (0.3f, 10.0f, 0.01f, 0.4f), 1.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqhfreq", 1 }, "EQ High Freq", NormalisableRange<float> (1000.0f, 20000.0f, 1.0f, 0.35f), 8000.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "eqhgain", 1 }, "EQ High Gain", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f));
+
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "pulsesync", 1 }, "Pulse Sync", true));
 
     layout.add (std::make_unique<AudioParameterChoice> (
@@ -113,6 +135,16 @@ reverbx::Params ReverbXAudioProcessor::getParams() const
     p.shimmer = apvts.getRawParameterValue ("shimmer")->load();
     p.pulse = apvts.getRawParameterValue ("pulse")->load();
     p.air = apvts.getRawParameterValue ("air")->load();
+    p.eqLowFreq = apvts.getRawParameterValue ("eqlfreq")->load();
+    p.eqLowGain = apvts.getRawParameterValue ("eqlgain")->load();
+    p.eqMid1Freq = apvts.getRawParameterValue ("eqm1freq")->load();
+    p.eqMid1Gain = apvts.getRawParameterValue ("eqm1gain")->load();
+    p.eqMid1Q = apvts.getRawParameterValue ("eqm1q")->load();
+    p.eqMid2Freq = apvts.getRawParameterValue ("eqm2freq")->load();
+    p.eqMid2Gain = apvts.getRawParameterValue ("eqm2gain")->load();
+    p.eqMid2Q = apvts.getRawParameterValue ("eqm2q")->load();
+    p.eqHighFreq = apvts.getRawParameterValue ("eqhfreq")->load();
+    p.eqHighGain = apvts.getRawParameterValue ("eqhgain")->load();
     p.clean = apvts.getRawParameterValue ("clean")->load();
     p.damp = apvts.getRawParameterValue ("damp")->load();
     p.width = apvts.getRawParameterValue ("width")->load();

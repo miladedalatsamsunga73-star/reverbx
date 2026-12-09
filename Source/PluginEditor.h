@@ -6,7 +6,7 @@
 
 class ReverbXAudioProcessor;
 
-// Shared look: dark panels, ice-blue accent, capsule sliders.
+// Shared look: deep dark + purple + blue, 3D styling.
 class ReverbXLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -25,16 +25,16 @@ public:
 
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
 
-    static juce::Colour background() { return juce::Colour (0xff05070d); }
-    static juce::Colour panel() { return juce::Colour (0xff0a0f1a); }
-    static juce::Colour glass() { return juce::Colour (0xff111827); }
-    static juce::Colour accent() { return juce::Colour (0xff22d3ee); }
-    static juce::Colour accentSoft() { return juce::Colour (0xffa78bfa); }
+    static juce::Colour background() { return juce::Colour (0xff05060f); }
+    static juce::Colour panel() { return juce::Colour (0xff0b0d1a); }
+    static juce::Colour glass() { return juce::Colour (0xff12152a); }
+    static juce::Colour accent() { return juce::Colour (0xff8b5cf6); }   // purple
+    static juce::Colour accent2() { return juce::Colour (0xff3b82f6); }  // blue
+    static juce::Colour accentSoft() { return juce::Colour (0xffc084fc); }
     static juce::Colour text() { return juce::Colour (0xfff1f5f9); }
     static juce::Colour dimText() { return juce::Colour (0xff94a3b8); }
 };
 
-// Layered tail display, fed by the processor level.
 class WaveDisplay : public juce::Component, private juce::Timer
 {
 public:
@@ -49,7 +49,6 @@ private:
     float phase = 0.0f;
 };
 
-// Filter response drawing for the low cut and high cut knobs.
 class ToneCurve : public juce::Component
 {
 public:
@@ -60,6 +59,50 @@ private:
     juce::RangedAudioParameter& param;
     bool lowCut;
     juce::String title;
+};
+
+// Liquid cube: square container with animated purple liquid. Drag vertically to set Mix.
+class LiquidCube : public juce::Component, private juce::Timer
+{
+public:
+    LiquidCube (juce::AudioProcessorValueTreeState& apvts);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+    float mixValue() const;
+    void setMix (float v);
+
+    juce::AudioProcessorValueTreeState& apvts;
+    float phase = 0.0f;
+    float dragStartY = 0.0f;
+    float dragStartMix = 0.5f;
+};
+
+// FabFilter-style wet EQ display with draggable nodes.
+class EQDisplay : public juce::Component, private juce::Timer
+{
+public:
+    EQDisplay (juce::AudioProcessorValueTreeState& apvts);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+    void nodePosition (int node, float& x, float& y) const;
+    int hitNode (float x, float y) const;
+    float xToFreq (float x) const;
+    float yToGain (float y) const;
+    float freqToX (float freq) const;
+    float gainToY (float gain) const;
+
+    juce::AudioProcessorValueTreeState& apvts;
+    int draggingNode = -1;
+    float phase = 0.0f;
 };
 
 class ReverbXAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -94,11 +137,13 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
 
     WaveDisplay wave;
+    LiquidCube liquidCube;
+    EQDisplay eqDisplay;
 
     std::array<juce::TextButton, 5> modeButtons;
     int currentMode = -1;
 
-    Capsule preDelay, decay, size, diffusion, modRate, modDepth, mix;
+    Capsule preDelay, decay, size, diffusion, modRate, modDepth;
     Capsule ducking, shimmer, pulse, pulseRate, clean, air, output;
 
     std::unique_ptr<ToneCurve> lowCurve, highCurve;
