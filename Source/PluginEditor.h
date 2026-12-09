@@ -139,8 +139,12 @@ private:
 
     juce::ComboBox presetBox;
     juce::ComboBox eqPresetBox;
+    juce::ComboBox pulseDivBox;
+    juce::ToggleButton pulseSyncButton { "SYNC" };
     juce::TextButton bypassButton { "BYPASS" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> pulseSyncAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> pulseDivAttachment;
 
     WaveDisplay wave;
     CubeMixer cubeMixer;
@@ -148,9 +152,11 @@ private:
 
     std::array<juce::TextButton, 5> modeButtons;
     int currentMode = -1;
+    float bgPhase = 0.0f;
 
     Capsule preDelay, decay, size, diffusion, modRate, modDepth;
     Capsule ducking, shimmer, pulse, pulseRate, clean, air, output;
+    Capsule damp, width;
 
     std::unique_ptr<ToneCurve> lowCurve, highCurve;
 

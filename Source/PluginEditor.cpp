@@ -5,8 +5,8 @@
 
 namespace
 {
-constexpr int kWidth = 1080;
-constexpr int kHeight = 760;
+constexpr int kWidth = 1240;
+constexpr int kHeight = 880;
 constexpr int kCapsuleHeight = 38;
 
 void setupCapsule (juce::Slider& s)
@@ -988,6 +988,22 @@ ReverbXAudioProcessorEditor::ReverbXAudioProcessorEditor (ReverbXAudioProcessor&
     addCapsule (clean, "clean", "CLEAN");
     addCapsule (air, "air", "AIR");
     addCapsule (output, "output", "OUTPUT");
+    addCapsule (damp, "damp", "DAMP");
+    addCapsule (width, "width", "WIDTH");
+
+    // Pulse sync + division
+    pulseSyncButton.setClickingTogglesState (true);
+    pulseSyncButton.setColour (juce::TextButton::textColourOffId, ReverbXLookAndFeel::dimText());
+    pulseSyncButton.setColour (juce::TextButton::textColourOnId, ReverbXLookAndFeel::text());
+    addAndMakeVisible (pulseSyncButton);
+    pulseSyncAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        apvts, "pulsesync", pulseSyncButton);
+
+    pulseDivBox.addItemList ({ "1/1", "1/2", "1/4", "1/8", "1/16" }, 1);
+    pulseDivBox.setSelectedId (3, juce::dontSendNotification);
+    addAndMakeVisible (pulseDivBox);
+    pulseDivAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+        apvts, "pulsediv", pulseDivBox);
 
     if (auto* lowParam = apvts.getParameter ("lowcut"))
         lowCurve = std::make_unique<ToneCurve> (*lowParam, true, "LOW CUT");
@@ -1033,6 +1049,7 @@ void ReverbXAudioProcessorEditor::addCapsule (Capsule& c, const juce::String& id
         c.slider.setNumDecimalPlacesToDisplay (2);
 
     addAndMakeVisible (c.slider);
+    c.slider.setTooltip (name);
     c.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, id, c.slider);
 }
@@ -1214,74 +1231,139 @@ void ReverbXAudioProcessorEditor::updateModeButtons()
 
 void ReverbXAudioProcessorEditor::timerCallback()
 {
+    bgPhase += 0.018f;
+    if (bgPhase > 6.2831853f) bgPhase -= 6.2831853f;
     updateModeButtons();
     if (lowCurve != nullptr) lowCurve->repaint();
     if (highCurve != nullptr) highCurve->repaint();
     cubeMixer.repaint();
     eqDisplay.repaint();
     wave.repaint();
+    repaint();
 }
 
 void ReverbXAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    // deep gradient background
+    // deep cinematic background
     g.fillAll (ReverbXLookAndFeel::background());
 
-    auto panel = getLocalBounds().toFloat().reduced (8.0f);
-    g.setGradientFill (juce::ColourGradient (ReverbXLookAndFeel::panel().brighter (0.08f), panel.getTopLeft(),
-                                             ReverbXLookAndFeel::background(), panel.getBottomRight(), false));
-    g.fillRoundedRectangle (panel, 18.0f);
+    // animated nebula glows
+    const float t = bgPhase;
+    const float w = (float) getWidth();
+    const float h = (float) getHeight();
+    {
+        const float cx = w * (0.22f + 0.06f * std::sin (t * 0.7f));
+        const float cy = h * (0.28f + 0.05f * std::cos (t * 0.5f));
+        juce::ColourGradient ng (ReverbXLookAndFeel::accent().withAlpha (0.16f), cx, cy,
+                                juce::Colours::transparentBlack, cx + 360.0f, cy, true);
+        g.setGradientFill (ng);
+        g.fillEllipse (cx - 360.0f, cy - 360.0f, 720.0f, 720.0f);
+    }
+    {
+        const float cx = w * (0.78f + 0.05f * std::cos (t * 0.6f));
+        const float cy = h * (0.62f + 0.04f * std::sin (t * 0.8f));
+        juce::ColourGradient ng (ReverbXLookAndFeel::accent2().withAlpha (0.14f), cx, cy,
+                                juce::Colours::transparentBlack, cx + 400.0f, cy, true);
+        g.setGradientFill (ng);
+        g.fillEllipse (cx - 400.0f, cy - 400.0f, 800.0f, 800.0f);
+    }
+    {
+        const float cx = w * 0.5f;
+        const float cy = h * 0.5f;
+        juce::ColourGradient ng (juce::Colour (0xffc084fc).withAlpha (0.07f), cx, cy,
+                                juce::Colours::transparentBlack, cx + 300.0f, cy, true);
+        g.setGradientFill (ng);
+        g.fillEllipse (cx - 300.0f, cy - 300.0f, 600.0f, 600.0f);
+    }
 
-    // purple/blue glow border
-    g.setColour (ReverbXLookAndFeel::accent().withAlpha (0.18f));
-    g.drawRoundedRectangle (panel.reduced (0.5f), 18.0f, 1.2f);
+    // subtle starfield
+    {
+        juce::Random rng (12345);
+        for (int i = 0; i < 90; ++i)
+        {
+            const float sx = rng.nextFloat() * w;
+            const float sy = rng.nextFloat() * h;
+            const float tw = 0.4f + 0.6f * (0.5f + 0.5f * std::sin (t * 1.3f + (float) i * 0.7f));
+            const float sz = 0.8f + rng.nextFloat() * 1.6f;
+            const juce::Colour sc = (i % 3 == 0) ? ReverbXLookAndFeel::accentSoft()
+                                 : (i % 3 == 1) ? ReverbXLookAndFeel::accent2().brighter (0.3f)
+                                                 : juce::Colours::white;
+            g.setColour (sc.withAlpha (0.35f * tw));
+            g.fillEllipse (sx, sy, sz, sz);
+        }
+    }
 
-    g.setColour (juce::Colours::white.withAlpha (0.05f));
-    g.drawHorizontalLine (62, 24.0f, (float) getWidth() - 24.0f);
+    // main panel
+    auto panel = getLocalBounds().toFloat().reduced (10.0f);
+    g.setGradientFill (juce::ColourGradient (ReverbXLookAndFeel::panel().brighter (0.1f), panel.getTopLeft(),
+                                             ReverbXLookAndFeel::background().brighter (0.02f), panel.getBottomRight(), false));
+    g.fillRoundedRectangle (panel, 20.0f);
 
+    // glow border (purple -> blue)
+    {
+        juce::ColourGradient border (ReverbXLookAndFeel::accent().withAlpha (0.45f), panel.getTopLeft(),
+                                    ReverbXLookAndFeel::accent2().withAlpha (0.45f), panel.getBottomRight(), false);
+        g.setGradientFill (border);
+        g.drawRoundedRectangle (panel.reduced (0.5f), 20.0f, 1.4f);
+    }
+
+    // top separator
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawHorizontalLine (62, 24.0f, w - 24.0f);
+
+    // subtitle
     g.setColour (ReverbXLookAndFeel::dimText());
     g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
     g.drawText ("DEEP CINEMATIC REVERB  \u2022  MUSART  \u2022  PURPLE SERIES",
-                juce::Rectangle<int> (0, 44, getWidth(), 14), juce::Justification::centred, false);
+                juce::Rectangle<int> (0, 44, (int) w, 14), juce::Justification::centred, false);
+
+    // vignette
+    {
+        juce::ColourGradient vig (juce::Colours::transparentBlack, w * 0.5f, h * 0.5f,
+                                 juce::Colours::black.withAlpha (0.35f), 0.0f, 0.0f, true);
+        g.setGradientFill (vig);
+        g.fillAll();
+    }
 }
 
 void ReverbXAudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds().reduced (22, 12);
+    auto area = getLocalBounds().reduced (20, 12);
 
     // header
-    auto header = area.removeFromTop (44);
-    presetCaption.setBounds (header.removeFromLeft (62).withSizeKeepingCentre (62, 16));
-    presetBox.setBounds (header.removeFromLeft (190).withSizeKeepingCentre (190, 28));
-    bypassButton.setBounds (header.removeFromRight (104).withSizeKeepingCentre (104, 28));
+    auto header = area.removeFromTop (52);
+    presetCaption.setBounds (header.removeFromLeft (70).withSizeKeepingCentre (70, 16));
+    presetBox.setBounds (header.removeFromLeft (210).withSizeKeepingCentre (210, 30));
+    bypassButton.setBounds (header.removeFromRight (110).withSizeKeepingCentre (110, 30));
     titleLabel.setBounds (header.reduced (10, 0));
 
     area.removeFromTop (6);
 
     // wave display
-    wave.setBounds (area.removeFromTop (130));
+    wave.setBounds (area.removeFromTop (140));
     area.removeFromTop (8);
 
     // mode pills
-    auto pillRow = area.removeFromTop (32);
-    const int pillWidth = 112;
-    const int pillGap = 6;
+    auto pillRow = area.removeFromTop (36);
+    const int pillWidth = 150;
+    const int pillGap = 8;
     const int totalWidth = 5 * pillWidth + 4 * pillGap;
     const int pillStartX = pillRow.getCentreX() - totalWidth / 2;
     for (int i = 0; i < 5; ++i)
         modeButtons[(size_t) i].setBounds (pillStartX + i * (pillWidth + pillGap),
-                                           pillRow.getY(), pillWidth, 32);
+                                           pillRow.getY(), pillWidth, 36);
 
     area.removeFromTop (10);
 
     // middle: left params, centre cube, right params
-    auto middle = area.removeFromTop (200);
-    auto leftCol = middle.removeFromLeft (290);
-    auto rightCol = middle.removeFromRight (290);
+    auto middle = area.removeFromTop (230);
+    auto leftCol = middle.removeFromLeft (320);
+    auto rightCol = middle.removeFromRight (320);
     auto centre = middle;
 
-    const int rowGap = 8;
-    auto placeColumn = [] (juce::Rectangle<int> column, Capsule& a, Capsule& b, Capsule& c)
+    const int rowGap = 10;
+    auto placeColumn = [] (juce::Rectangle<int> column, Capsule& a, Capsule& b,
+                           Capsule& c, Capsule& d)
     {
         const int h = kCapsuleHeight;
         a.slider.setBounds (column.removeFromTop (h));
@@ -1289,34 +1371,40 @@ void ReverbXAudioProcessorEditor::resized()
         b.slider.setBounds (column.removeFromTop (h));
         column.removeFromTop (rowGap);
         c.slider.setBounds (column.removeFromTop (h));
+        column.removeFromTop (rowGap);
+        d.slider.setBounds (column.removeFromTop (h));
     };
 
-    placeColumn (leftCol, preDelay, decay, size);
-    placeColumn (rightCol, diffusion, modRate, modDepth);
+    placeColumn (leftCol, preDelay, decay, size, damp);
+    placeColumn (rightCol, diffusion, modRate, modDepth, width);
 
-    cubeMixer.setBounds (centre.withSizeKeepingCentre (170, 170).translated (0, -4));
+    cubeMixer.setBounds (centre.withSizeKeepingCentre (200, 200).translated (0, -4));
 
     area.removeFromTop (8);
 
     // EQ display
-    eqDisplay.setBounds (area.removeFromTop (140));
+    eqDisplay.setBounds (area.removeFromTop (160));
     area.removeFromTop (6);
 
-    // EQ preset row
-    auto eqPresetRow = area.removeFromTop (28);
+    // EQ preset row + sync/division
+    auto eqPresetRow = area.removeFromTop (30);
     eqCaption.setBounds (eqPresetRow.removeFromLeft (90).withSizeKeepingCentre (90, 16));
-    eqPresetBox.setBounds (eqPresetRow.removeFromLeft (180).withSizeKeepingCentre (180, 24));
+    eqPresetBox.setBounds (eqPresetRow.removeFromLeft (190).withSizeKeepingCentre (190, 26));
+    eqPresetRow.removeFromLeft (12);
+    pulseSyncButton.setBounds (eqPresetRow.removeFromLeft (70).withSizeKeepingCentre (70, 26));
+    eqPresetRow.removeFromLeft (6);
+    pulseDivBox.setBounds (eqPresetRow.removeFromLeft (90).withSizeKeepingCentre (90, 26));
 
     area.removeFromTop (6);
 
     // tone curves + ducking
-    auto bottom = area.removeFromTop (72);
+    auto bottom = area.removeFromTop (80);
     if (lowCurve != nullptr)
-        lowCurve->setBounds (bottom.removeFromLeft (240));
+        lowCurve->setBounds (bottom.removeFromLeft (260));
     bottom.removeFromLeft (12);
     if (highCurve != nullptr)
-        highCurve->setBounds (bottom.removeFromRight (240));
-    ducking.slider.setBounds (bottom.withSizeKeepingCentre (juce::jmin (240, bottom.getWidth()), kCapsuleHeight));
+        highCurve->setBounds (bottom.removeFromRight (260));
+    ducking.slider.setBounds (bottom.withSizeKeepingCentre (juce::jmin (260, bottom.getWidth()), kCapsuleHeight));
 
     area.removeFromTop (6);
 
